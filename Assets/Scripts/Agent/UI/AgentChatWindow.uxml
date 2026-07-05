@@ -1,0 +1,15 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
+    <Style src="project://database/Assets/Scripts/Agent/UI/AgentChatWindow.uss?fileID=7433441132597879392&amp;guid=189b3b7ff0f1c9e48885e4410f3c9804&amp;type=3#AgentChatWindow"/>
+    <ui:VisualElement name="Root">
+        <ui:VisualElement name="ViewportArea" class="viewport-area" style="opacity: 0;">
+            <ui:Label name="ViewportLabel" text="VRM Character" class="viewport-label"/>
+        </ui:VisualElement>
+        <ui:VisualElement name="ChatWindow" class="chat-window">
+            <ui:ScrollView name="MessageList" class="message-list"/>
+            <ui:VisualElement name="InputArea" class="input-area">
+                <ui:TextField name="InputField" multiline="false" placeholder="Type a message..." class="input-field"/>
+                <ui:Button name="SendButton" text="Send" class="send-button"/>
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>
