@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.Serialization;
 using UnityEngine.UIElements;
 
 namespace Agent.UI
@@ -53,7 +52,7 @@ namespace Agent.UI
             }
 
             // Create View and Presenter
-            _view = new AgentChatView(autoScrollToBottom);
+            _view = new AgentChatView(this, autoScrollToBottom);
             _presenter = new AgentChatPresenter(agent, _view);
 
             // Initialize the view (queries UXML elements, wires UI events)

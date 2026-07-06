@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using Agent.UI.Messages;
@@ -28,17 +29,19 @@ namespace Agent.UI
         private TextField _inputField;
         private Button _sendButton;
         private Button _stopButton;
-        private Label _scrollTarget;
 
         // Single dictionary tracking all messages by ID
         private readonly Dictionary<string, MessageViewBase> _messageViewsTracking = new();
 
         // Separate tracking for user messages (needed for regeneration element removal)
         private readonly Dictionary<string, VisualElement> _userMessageElementsTracking = new();
+        
+        private readonly AgentChatManager _manager;
 
-        public AgentChatView(bool autoScrollToBottom = true)
+        public AgentChatView(AgentChatManager manager, bool autoScrollToBottom = true)
         {
             _autoScrollToBottom = autoScrollToBottom;
+            _manager = manager;
         }
 
         // ── Initialization ──
@@ -94,12 +97,6 @@ namespace Agent.UI
             _messageViewsTracking.Clear();
             _userMessageElementsTracking.Clear();
             _messagesListView.Clear();
-            _scrollTarget = new Label
-            {
-                name = "ScrollTarget",
-                style = { height = 1 }
-            };
-            _messagesListView.Add(_scrollTarget);
         }
 
         private void OnSendClicked()
@@ -158,8 +155,21 @@ namespace Agent.UI
 
         public void ScrollToBottom()
         {
-            if (_autoScrollToBottom && _scrollTarget != null)
-                _messagesListView.ScrollTo(_scrollTarget);
+            if (!_autoScrollToBottom)
+                return;
+            _manager.StartCoroutine(ScrollToBottomNextFrame());
+        }
+        
+        private IEnumerator ScrollToBottomNextFrame()
+        {
+            // Wait until the end of the frame so UI Toolkit calculates the new size
+            yield return new WaitForEndOfFrame();
+
+            // Target the vertical scroller component
+            Scroller scroller = _messagesListView.verticalScroller;
+
+            // Set value to highValue to snap directly to the bottom
+            scroller.value = scroller.highValue;
         }
 
         // ── Message Construction ──
@@ -275,12 +285,7 @@ namespace Agent.UI
 
         private void AppendNewMessage(VisualElement element)
         {
-            var container = _messagesListView.contentContainer;
-            var count = container.childCount;
-            if (count > 0)
-                container.Insert(count - 1, element);
-            else // should never happen because of the scroll target, but just in case
-                container.Add(element);
+            _messagesListView.Add(element);
         }
     }
 }
