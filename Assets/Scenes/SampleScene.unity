@@ -683,11 +683,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: cb1b528ddbecbf645ba42d80651c8085, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Agent.UI.AgentChatManager
-  _uiDocument: {fileID: 2120246295}
+  uiDocument: {fileID: 2120246295}
   agent: {fileID: 2044658394}
-  _vrmController: {fileID: 1416150814}
-  _maxHistoryLength: 100
-  _autoScrollToBottom: 1
+  autoScrollToBottom: 1
 --- !u!1 &2120246294
 GameObject:
   m_ObjectHideFlags: 0

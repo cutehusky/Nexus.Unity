@@ -1,0 +1,240 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Agent.UI.Messages;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Agent.UI
+{
+    /// <summary>
+    /// View component in the MVP architecture.
+    /// Tracks all messages in a single dictionary of MessageViewBase,
+    /// using type checks (is operator) for streaming operations.
+    /// Has no knowledge of Agent or business logic.
+    /// </summary>
+    public class AgentChatView
+    {
+        // ── Events raised for the Presenter ──
+        public event Action<string> SendRequested;
+        public event Action<string, string> RegenerateRequested;
+        public event Action CancelRequested;
+        public event Action ClearSessionRequested;
+
+        private readonly bool _autoScrollToBottom;
+
+        // UI Toolkit elements
+        private ScrollView _messagesListView;
+        private TextField _inputField;
+        private Button _sendButton;
+        private Label _scrollTarget;
+
+        // Single dictionary tracking all messages by ID
+        private readonly Dictionary<string, MessageViewBase> _messageViewsTracking = new();
+
+        // Separate tracking for user messages (needed for regeneration element removal)
+        private readonly Dictionary<string, VisualElement> _userMessageElementsTracking = new();
+
+        public AgentChatView(bool autoScrollToBottom = true)
+        {
+            _autoScrollToBottom = autoScrollToBottom;
+        }
+
+        // ── Initialization ──
+
+        public void Initialize(UIDocument uiDocument)
+        {
+            var root = uiDocument?.rootVisualElement;
+            if (root == null)
+            {
+                Debug.LogError("[AgentChatView] UIDocument root is null.");
+                return;
+            }
+
+            var chatWindow = root.Q<VisualElement>(className: "chat-window");
+            if (chatWindow == null)
+            {
+                Debug.LogError("[AgentChatView] Chat window element not found. Check UXML template.");
+                return;
+            }
+
+            _messagesListView = chatWindow.Q<ScrollView>("MessageList");
+            _inputField = root.Q<TextField>("InputField");
+            _sendButton = root.Q<Button>("SendButton");
+
+            if (_messagesListView == null || _inputField == null || _sendButton == null)
+            {
+                Debug.LogError("[AgentChatView] Missing required UI elements. Check UXML template.");
+                return;
+            }
+            
+            _sendButton.clicked += OnSendClicked;
+            _inputField.RegisterCallback<KeyDownEvent>(OnInputKeyDown);
+            _inputField.RegisterValueChangedCallback(_ => UpdateSendButtonState());
+
+            UpdateSendButtonState();
+            ResetMessagesList();
+        }
+
+        public void Shutdown()
+        {
+            if (_sendButton != null)
+                _sendButton.clicked -= OnSendClicked;
+            if (_inputField != null)
+                _inputField.UnregisterCallback<KeyDownEvent>(OnInputKeyDown);
+        }
+
+        private void ResetMessagesList()
+        {
+            _messageViewsTracking.Clear();
+            _userMessageElementsTracking.Clear();
+            _messagesListView.Clear();
+            _scrollTarget = new Label
+            {
+                name = "ScrollTarget",
+                style = { height = 1 }
+            };
+            _messagesListView.Add(_scrollTarget);
+        }
+
+        private void OnSendClicked()
+        {
+            var text = _inputField?.value?.Trim();
+            if (string.IsNullOrEmpty(text)) return;
+            _inputField.SetValueWithoutNotify(string.Empty);
+            _inputField.Focus();
+            SendRequested?.Invoke(text);
+        }
+
+        private void OnInputKeyDown(KeyDownEvent evt)
+        {
+            if (evt.keyCode is not (KeyCode.Return or KeyCode.KeypadEnter)) 
+                return;
+            OnSendClicked();
+            evt.StopPropagation();
+        }
+
+        // ── Public API ──
+
+        public void FocusInput() => _inputField?.Focus();
+
+        public void ClearMessages()
+        {
+            ResetMessagesList();
+        }
+
+        public void ClearStreamingMessages()
+        {
+            // Remove only streaming-type views from tracking
+            var keysToRemove = (from kvp in _messageViewsTracking where kvp.Value is IStreamMessageView { IsStreaming: true } select kvp.Key).ToList();
+            foreach (var key in keysToRemove)
+                _messageViewsTracking.Remove(key);
+        }
+
+        public void ScrollToBottom()
+        {
+            if (_autoScrollToBottom && _scrollTarget != null)
+                _messagesListView.ScrollTo(_scrollTarget);
+        }
+
+        // ── Message Construction ──
+
+        public void AddUserMessage(string id, string content)
+        {
+            var msg = new UserMessageView(id, content, (msgId, text) =>
+                RegenerateRequested?.Invoke(msgId, text));
+            _messageViewsTracking[id] = msg;
+            _userMessageElementsTracking[id] = msg.Root;
+            AppendNewMessage(msg.Root);
+        }
+
+        public void AddSystemNotificationMessage(string text)
+        {
+            var msg = new SystemMessageView(text);
+            AppendNewMessage(msg.Root);
+        }
+
+        public void AddErrorMessage(string text)
+        {
+            var msg = new ErrorMessageView(text);
+            AppendNewMessage(msg.Root);
+        }
+
+        public void StartAssistantEntry(string msgId)
+        {
+            var msg = new AssistantMessageView();
+            _messageViewsTracking[msgId] = msg;
+            AppendNewMessage(msg.Root);
+        }
+
+        public void AppendToAssistantEntry(string msgId, string delta)
+        {
+            if (_messageViewsTracking.TryGetValue(msgId, out var view) && view is AssistantMessageView assistant)
+                assistant.AppendContent(delta);
+        }
+
+        public void StartReasoningEntry(string msgId)
+        {
+            var msg = new ReasoningMessageView();
+            _messageViewsTracking[msgId] = msg;
+            AppendNewMessage(msg.Root);
+        }
+
+        public void AppendToReasoningEntry(string msgId, string delta)
+        {
+            if (_messageViewsTracking.TryGetValue(msgId, out var view) && view is ReasoningMessageView reasoning)
+                reasoning.AppendContent(delta);
+        }
+
+        public void AddToolCallEntry(string toolCallId, string toolName)
+        {
+            if (_messageViewsTracking.ContainsKey(toolCallId)) return;
+            var msg = new ToolCallMessageView(toolCallId, toolName);
+            _messageViewsTracking[toolCallId] = msg;
+            AppendNewMessage(msg.Root);
+        }
+
+        public void AppendToToolCallArgs(string toolCallId, string delta)
+        {
+            if (_messageViewsTracking.TryGetValue(toolCallId, out var view) && view is ToolCallMessageView tool)
+                tool.AppendArgs(delta);
+        }
+
+        public void SetToolCallResult(string toolCallId, string result)
+        {
+            if (_messageViewsTracking.TryGetValue(toolCallId, out var view) && view is ToolCallMessageView tool)
+                tool.SetResult(result);
+        }
+
+        public void RemoveMessagesAfterUserMessage(string userMsgId)
+        {
+            if (!_userMessageElementsTracking.TryGetValue(userMsgId, out var userElement)) return;
+
+            var container = _messagesListView.contentContainer;
+            var msgIndex = container.IndexOf(userElement);
+            if (msgIndex < 0) return;
+
+            var toRemove = container.Children().Where(child => container.IndexOf(child) > msgIndex).ToList();
+            foreach (var child in toRemove)
+                container.Remove(child);
+        }
+
+        // ── Internal Helpers ──
+
+        private void UpdateSendButtonState()
+        {
+            if (_sendButton != null && _inputField != null)
+                _sendButton.SetEnabled(!string.IsNullOrWhiteSpace(_inputField.value));
+        }
+
+        private void AppendNewMessage(VisualElement element)
+        {
+            var container = _messagesListView.contentContainer;
+            var count = container.childCount;
+            if (count > 0)
+                container.Insert(count - 1, element);
+            else // should never happen because of the scroll target, but just in case
+                container.Add(element);
+        }
+    }
+}
