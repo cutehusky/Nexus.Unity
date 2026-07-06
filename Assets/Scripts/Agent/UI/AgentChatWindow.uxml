@@ -8,6 +8,7 @@
             <ui:ScrollView name="MessageList" class="message-list"/>
             <ui:VisualElement name="InputArea" class="input-area">
                 <ui:TextField name="InputField" multiline="false" placeholder="Type a message..." class="input-field"/>
+                <ui:Button name="StopButton" text="■" class="stop-button"/>
                 <ui:Button name="SendButton" text="Send" class="send-button"/>
             </ui:VisualElement>
         </ui:VisualElement>

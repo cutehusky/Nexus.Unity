@@ -9,6 +9,7 @@ using Nexus.Core.Agent.Messages;
 using Nexus.Core.LLM;
 using Nexus.Core.ReAct;
 using Nexus.Core.Tools;
+using Nexus.Core.Logger;
 using Nexus.OpenAI;
 using UnityEngine;
 using UnityEngine.Serialization;
@@ -60,6 +61,7 @@ namespace Agent
         private ReActAgent<string> _agent;
         private ILlmProvider _llmProvider;
         private ToolCollection _toolCollection;
+        private FileLogger _logger;
         
         public ReActAgent<string> AgentInstance => _agent;
         public string AgentId => agentId;
@@ -67,6 +69,12 @@ namespace Agent
         public string Model => model;
         public ToolCollection Tools => _toolCollection;
         
+
+        private void OnDestroy()
+        {
+            _logger?.Dispose();
+            _logger = null;
+        }
 
         private void Awake()
         {
@@ -111,12 +119,17 @@ namespace Agent
                     return;
                 }
 
-                var endpoint = new Uri(this.endpoint);
+                // ── File Logger ──
+                var logPath = System.IO.Path.Combine(Application.persistentDataPath, "Logs", $"{agentId}_{DateTime.Now:yyyyMMdd_HHmmss}.log");
+                _logger = new FileLogger(logPath, Nexus.Core.Logger.LogLevel.Trace, append: false);
+                Debug.Log($"[Startup] Agent logging to: {logPath}");
+
                 _llmProvider = new OpenAiLlmProvider(
                     apiKey,
-                    endpoint,
+                    new Uri(endpoint),
                     model,
-                    logger: null);
+                    logger: _logger
+                    );
 
                 // ── Model Configuration ──
                 var modelConfig = new ModelConfig
@@ -146,9 +159,15 @@ namespace Agent
                     Debug.LogWarning("[Startup] VrmAgentController not assigned. EmotionTool not registered.");
                 }
 
+                // ── Register Interrupt/Input Tools ──
+                _toolCollection.Register(new Tools.ApproveActionTool());
+                _toolCollection.Register(new Tools.AskUserTool());
+                _toolCollection.Register(new Tools.SelectOptionTool());
+
                 // Optionally register built-in tools (datetime, calculate, etc.)
                 // BuiltInTools.RegisterAll(_toolCollection);
 
+               
                 // ── Agent Configuration ──
                 var config = new ReActConfig
                 {
@@ -157,7 +176,7 @@ namespace Agent
                     ModelConfig = modelConfig,
                     MaxIterations = maxIterations,
                     SystemPrompt = systemPrompt,
-                    Logger = null, // Will use NullLogger
+                    Logger = _logger,
                     IncludeSystemPromptEachRequest = true,
                 };
 

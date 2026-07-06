@@ -27,6 +27,7 @@ namespace Agent.UI
         private ScrollView _messagesListView;
         private TextField _inputField;
         private Button _sendButton;
+        private Button _stopButton;
         private Label _scrollTarget;
 
         // Single dictionary tracking all messages by ID
@@ -61,14 +62,16 @@ namespace Agent.UI
             _messagesListView = chatWindow.Q<ScrollView>("MessageList");
             _inputField = root.Q<TextField>("InputField");
             _sendButton = root.Q<Button>("SendButton");
+            _stopButton = root.Q<Button>("StopButton");
 
-            if (_messagesListView == null || _inputField == null || _sendButton == null)
+            if (_messagesListView == null || _inputField == null || _sendButton == null || _stopButton == null)
             {
                 Debug.LogError("[AgentChatView] Missing required UI elements. Check UXML template.");
                 return;
             }
             
             _sendButton.clicked += OnSendClicked;
+            _stopButton.clicked += OnStopClicked;
             _inputField.RegisterCallback<KeyDownEvent>(OnInputKeyDown);
             _inputField.RegisterValueChangedCallback(_ => UpdateSendButtonState());
 
@@ -80,6 +83,8 @@ namespace Agent.UI
         {
             if (_sendButton != null)
                 _sendButton.clicked -= OnSendClicked;
+            if (_stopButton != null)
+                _stopButton.clicked -= OnStopClicked;
             if (_inputField != null)
                 _inputField.UnregisterCallback<KeyDownEvent>(OnInputKeyDown);
         }
@@ -106,6 +111,11 @@ namespace Agent.UI
             SendRequested?.Invoke(text);
         }
 
+        private void OnStopClicked()
+        {
+            CancelRequested?.Invoke();
+        }
+
         private void OnInputKeyDown(KeyDownEvent evt)
         {
             if (evt.keyCode is not (KeyCode.Return or KeyCode.KeypadEnter)) 
@@ -117,6 +127,21 @@ namespace Agent.UI
         // ── Public API ──
 
         public void FocusInput() => _inputField?.Focus();
+
+        /// <summary>
+        /// Toggles UI state between idle and processing (streaming) modes.
+        /// When processing, the Stop button is shown and the Send button is disabled.
+        /// When idle, the Stop button is hidden and the Send button is enabled.
+        /// </summary>
+        public void SetProcessing(bool isProcessing)
+        {
+            if (_sendButton != null)
+                _sendButton.SetEnabled(!isProcessing);
+            if (_stopButton != null)
+                _stopButton.style.display = isProcessing ? DisplayStyle.Flex : DisplayStyle.None;
+            if (_inputField != null)
+                _inputField.SetEnabled(!isProcessing);
+        }
 
         public void ClearMessages()
         {
@@ -204,6 +229,27 @@ namespace Agent.UI
         {
             if (_messageViewsTracking.TryGetValue(toolCallId, out var view) && view is ToolCallMessageView tool)
                 tool.SetResult(result);
+        }
+
+        /// <summary>
+        /// Shows interactive interrupt controls on an existing tool call entry.
+        /// The user can approve/deny (for "confirmation" interrupts),
+        /// click option buttons (for "select_option" interrupts),
+        /// or provide input (for "tool_call" / "input_required" interrupts).
+        /// </summary>
+        /// <param name="toolCallId">The tool call ID to target.</param>
+        /// <param name="reason">Interrupt reason (e.g., "confirmation", "select_option", "tool_call", "input_required").</param>
+        /// <param name="message">Optional prompt message.</param>
+        /// <param name="options">Optional list of options for selection mode.</param>
+        /// <param name="onResolved">Callback invoked with (approved, inputText) on user response.</param>
+        /// <returns>True if the tool call entry was found and controls were shown.</returns>
+        public bool ShowToolCallInterrupt(string toolCallId, string reason, string message, string[] options, Action<bool, string> onResolved)
+        {
+            if (!_messageViewsTracking.TryGetValue(toolCallId, out var view) || view is not ToolCallMessageView tool)
+                return false;
+
+            tool.ShowInterruptControls(reason, message, options, onResolved);
+            return true;
         }
 
         public void RemoveMessagesAfterUserMessage(string userMsgId)

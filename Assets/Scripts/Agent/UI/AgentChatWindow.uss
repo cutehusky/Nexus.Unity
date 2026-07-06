@@ -28,18 +28,21 @@
     background-color: rgb(30, 30, 35);
     border-left-color: rgb(60, 60, 65);
     border-left-width: 1px;
+    overflow: hidden;
 }
 
 /* ── Message List ── */
 .message-list {
     flex-grow: 1;
+    flex-shrink: 1;
     padding: 10px;
-    overflow-y: auto;
+    min-height: 0;
 }
 
 /* ── Input Area ── */
 .input-area {
     flex-direction: row;
+    flex-shrink: 0;
     padding: 8px;
     background-color: rgb(40, 40, 45);
     border-top-color: rgb(60, 60, 65);
@@ -55,11 +58,15 @@
     border-radius: 6px;
     padding-left: 10px;
     padding-right: 10px;
+    white-space: normal;
+    text-overflow: ellipsis;
 }
 
 .input-field {
     flex-grow: 1;
+    flex-shrink: 1;
     height: 36px;
+    min-width: 60px;
     font-size: 14px;
     color: rgb(220, 220, 220);
     background-color: rgb(50, 50, 55);
@@ -72,6 +79,7 @@
 }
 
 .send-button {
+    flex-shrink: 0;
     width: 70px;
     height: 36px;
     font-size: 14px;
@@ -90,12 +98,36 @@
     background-color: rgb(80, 80, 85);
 }
 
+/* ── Stop / Interrupt Button ── */
+.stop-button {
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
+    color: white;
+    background-color: rgb(200, 60, 60);
+    border-radius: 6px;
+    border-width: 0;
+    unity-text-align: middle-center;
+    margin-right: 4px;
+    display: none;
+}
+
+.stop-button:hover {
+    background-color: rgb(230, 80, 80);
+}
+
+.stop-button:active {
+    background-color: rgb(160, 40, 40);
+}
+
 /* ── Message Containers ── */
 .message-container {
     margin-bottom: 8px;
     padding: 8px 12px;
     border-radius: 8px;
-    white-space: normal;
+    white-space: pre-wrap;
+    word-break: break-word;
 }
 
 .message-user {
@@ -129,7 +161,8 @@
     font-size: 14px;
     color: rgb(210, 210, 215);
     line-height: 1.4;
-    white-space: normal;
+    white-space: pre-wrap;
+    word-break: break-word;
 }
 
 /* ── Reasoning Block ── */
@@ -158,7 +191,8 @@
     font-size: 12px;
     color: rgb(150, 150, 160);
     margin-top: 4px;
-    white-space: normal;
+    white-space: pre-wrap;
+    word-break: break-word;
     display: none;
 }
 
@@ -188,14 +222,16 @@
     color: rgb(130, 140, 160);
     font-family: monospace;
     margin-top: 2px;
-    white-space: normal;
+    white-space: pre-wrap;
+    word-break: break-word;
 }
 
 .toolcall-result {
     font-size: 11px;
     color: rgb(100, 180, 120);
     margin-top: 2px;
-    white-space: normal;
+    white-space: pre-wrap;
+    word-break: break-word;
 }
 
 .toolcall-result.error {
@@ -289,6 +325,123 @@
 .streaming-label {
     font-size: 12px;
     color: rgb(140, 140, 150);
+}
+
+/* ── Interrupt Controls ── */
+.interrupt-controls {
+    margin-top: 6px;
+    padding: 8px 10px;
+    background-color: rgb(45, 40, 30);
+    border-left-color: rgb(200, 170, 80);
+    border-left-width: 2px;
+    border-radius: 4px;
+}
+
+.interrupt-prompt {
+    font-size: 13px;
+    color: rgb(200, 170, 80);
+    margin-bottom: 6px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.interrupt-button-row {
+    flex-direction: row;
+    gap: 8px;
+}
+
+.interrupt-approve-btn {
+    font-size: 13px;
+    color: white;
+    background-color: rgb(60, 160, 80);
+    border-radius: 4px;
+    border-width: 0;
+    padding: 6px 16px;
+    unity-text-align: middle-center;
+}
+
+.interrupt-approve-btn:hover {
+    background-color: rgb(80, 190, 100);
+}
+
+.interrupt-deny-btn {
+    font-size: 13px;
+    color: white;
+    background-color: rgb(180, 60, 60);
+    border-radius: 4px;
+    border-width: 0;
+    padding: 6px 16px;
+    unity-text-align: middle-center;
+}
+
+.interrupt-deny-btn:hover {
+    background-color: rgb(210, 80, 80);
+}
+
+.interrupt-input-container {
+    flex-direction: column;
+    gap: 4px;
+}
+
+.interrupt-input {
+    flex-grow: 1;
+    height: 36px;
+    font-size: 13px;
+    color: rgb(210, 210, 215);
+    background-color: rgb(50, 50, 55);
+    border-color: rgb(70, 70, 78);
+    border-width: 1px;
+    border-radius: 4px;
+    padding-left: 10px;
+    padding-right: 10px;
+    white-space: nowrap;
+    overflow-x: hidden;
+    text-overflow: ellipsis;
+}
+
+.interrupt-submit-btn {
+    font-size: 13px;
+    color: white;
+    background-color: rgb(60, 120, 220);
+    border-radius: 4px;
+    border-width: 0;
+    padding: 6px 16px;
+    align-self: flex-start;
+    unity-text-align: middle-center;
+}
+
+.interrupt-submit-btn:hover {
+    background-color: rgb(80, 140, 240);
+}
+
+/* ── Option Selection Buttons ── */
+.interrupt-options {
+    flex-direction: column;
+    gap: 6px;
+}
+
+.interrupt-option-btn {
+    font-size: 14px;
+    color: rgb(210, 210, 215);
+    background-color: rgb(50, 55, 65);
+    border-color: rgb(80, 85, 95);
+    border-width: 1px;
+    border-radius: 4px;
+    padding: 8px 14px;
+    unity-text-align: middle-left;
+    align-self: stretch;
+}
+
+.interrupt-option-btn:hover {
+    background-color: rgb(70, 80, 100);
+    color: white;
+    border-color: rgb(120, 140, 180);
+}
+
+.interrupt-option-btn:active {
+    background-color: rgb(60, 120, 220);
+    color: white;
+    border-color: rgb(60, 120, 220);
 }
 
 /* ── Error Message ── */
