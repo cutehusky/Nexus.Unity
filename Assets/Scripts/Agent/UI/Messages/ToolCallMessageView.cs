@@ -27,6 +27,8 @@ namespace Agent.UI.Messages
         private readonly Button _denyButton;
         private readonly TextField _inputField;
         private readonly Button _submitButton;
+        private readonly Button _inputDenyButton;
+        private readonly Button _optionsDenyButton;
         private readonly Label _interruptPrompt;
         private readonly VisualElement _optionsContainer;
         private readonly VisualElement _inputContainer;
@@ -120,6 +122,11 @@ namespace Agent.UI.Messages
             _optionsContainer.style.display = DisplayStyle.None;
             _interruptContainer.Add(_optionsContainer);
 
+            _optionsDenyButton = new Button { text = "✗ Deny" };
+            _optionsDenyButton.AddToClassList("interrupt-deny-btn");
+            _optionsDenyButton.style.display = DisplayStyle.None;
+            _interruptContainer.Add(_optionsDenyButton);
+
             _inputContainer = new VisualElement();
             _inputContainer.AddToClassList("interrupt-input-container");
             _inputContainer.style.display = DisplayStyle.None;
@@ -131,6 +138,10 @@ namespace Agent.UI.Messages
             _submitButton = new Button { text = "Submit" };
             _submitButton.AddToClassList("interrupt-submit-btn");
             _inputContainer.Add(_submitButton);
+
+            _inputDenyButton = new Button { text = "✗ Deny" };
+            _inputDenyButton.AddToClassList("interrupt-deny-btn");
+            _inputContainer.Add(_inputDenyButton);
 
             _interruptContainer.Add(_inputContainer);
 
@@ -701,6 +712,7 @@ namespace Agent.UI.Messages
         {
             HideAllModes();
             _optionsContainer.style.display = DisplayStyle.Flex;
+            _optionsDenyButton.style.display = DisplayStyle.Flex;
 
             _optionsContainer.Clear();
             foreach (var option in options)
@@ -715,6 +727,11 @@ namespace Agent.UI.Messages
                 };
                 _optionsContainer.Add(btn);
             }
+            _optionsDenyButton.clicked += () =>
+            {
+                HideInterruptControls();
+                onResolved(false, "denied");
+            };
         }
 
         private void ShowInputField(Action<bool, string> onResolved)
@@ -728,6 +745,11 @@ namespace Agent.UI.Messages
                 HideInterruptControls();
                 onResolved(!string.IsNullOrEmpty(input), input);
             };
+            _inputDenyButton.clicked += () =>
+            {
+                HideInterruptControls();
+                onResolved(false, "denied");
+            };
         }
 
         private void HideAllModes()
@@ -735,6 +757,7 @@ namespace Agent.UI.Messages
             _approveButton.style.display = DisplayStyle.None;
             _denyButton.style.display = DisplayStyle.None;
             _optionsContainer.style.display = DisplayStyle.None;
+            _optionsDenyButton.style.display = DisplayStyle.None;
             _inputContainer.style.display = DisplayStyle.None;
         }
 
