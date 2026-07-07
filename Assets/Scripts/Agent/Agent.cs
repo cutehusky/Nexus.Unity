@@ -181,7 +181,7 @@ namespace Agent
                 var config = new ReActConfig
                 {
                     LlmProvider = _llmProvider,
-                    Tools = _toolCollection,
+                    ToolCollections = new []{ _toolCollection },
                     ModelConfig = modelConfig,
                     MaxIterations = maxIterations,
                     SystemPrompt = systemPrompt,

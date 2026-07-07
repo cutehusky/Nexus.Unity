@@ -202,8 +202,12 @@ namespace Agent.UI
             }
             finally
             {
-                _pendingInterrupts = null;
-                _resolvedInterrupts.Clear();
+                // Note: Do NOT clear _pendingInterrupts or _resolvedInterrupts here.
+                // If the resumed stream received a new interrupt (e.g., LLM retried
+                // after a user "Deny"), HandleInterrupt already set them up with the
+                // new pending interrupts. Clearing them here would wipe that state,
+                // causing OnInterruptResolved to silently return early when the user
+                // tries to approve/deny the new interrupt.
                 _isProcessing = false;
                 _view.SetProcessing(false);
                 _view.ClearStreamingMessages();
@@ -240,12 +244,8 @@ namespace Agent.UI
                     _view.StartAssistantEntry(start.MessageId);
                     break;
 
-                case TextMessageContent content:
+                case TextMessageContent { Delta: { Length: > 0 } } content:
                     _view.AppendToAssistantEntry(content.MessageId, content.Delta);
-                    break;
-
-                case TextMessageChunk { Delta: { Length: > 0 } } chunk:
-                    _view.AppendToAssistantEntry(chunk.MessageId, chunk.Delta);
                     break;
 
                 case TextMessageEnd end:
@@ -255,7 +255,7 @@ namespace Agent.UI
                     _view.StartReasoningEntry(rStart.MessageId);
                     break;
 
-                case ReasoningMessageChunk { Delta: { Length: > 0 } } rChunk:
+                case ReasoningMessageContent { Delta: { Length: > 0 } } rChunk:
                     _view.AppendToReasoningEntry(rChunk.MessageId, rChunk.Delta);
                     break;
 
@@ -266,8 +266,11 @@ namespace Agent.UI
                     _view.AddToolCallEntry(toolStart.ToolCallId, toolStart.ToolCallName);
                     break;
 
-                case ToolCallArgs toolArgs:
+                case ToolCallArgs { Delta: { Length: > 0 } }toolArgs:
                     _view.AppendToToolCallArgs(toolArgs.ToolCallId, toolArgs.Delta);
+                    break;
+                
+                case ToolCallEnd toolEnd:
                     break;
 
                 case ToolCallResult toolResult:
