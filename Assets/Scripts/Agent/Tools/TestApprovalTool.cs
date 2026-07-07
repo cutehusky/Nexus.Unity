@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Nexus.Core.Agent;
@@ -8,8 +9,24 @@ namespace Agent.Tools
 {
     /// <summary>
     /// Parameters for the test_approval tool.
-    /// Contains a mix of parameter types to exercise the schema-driven editable parameter form.
+    /// Contains a mix of parameter types including nested objects and arrays
+    /// to exercise the full schema-driven editable parameter form.
     /// </summary>
+    public sealed record MetadataInfo
+    {
+        /// <summary>
+        /// Source of the data.
+        /// </summary>
+        [ToolParameter("The source or origin of the data.")]
+        public string Source { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Priority level (1 = low, 5 = critical).
+        /// </summary>
+        [ToolParameter("Priority level. 1 = low, 5 = critical.")]
+        public int Priority { get; init; } = 1;
+    }
+
     public sealed record TestApprovalParams : IToolParameter
     {
         /// <summary>
@@ -35,6 +52,18 @@ namespace Agent.Tools
         /// </summary>
         [ToolParameter("If true, marks the message as urgent/high-priority.")]
         public bool Urgent { get; init; }
+
+        /// <summary>
+        /// Nested metadata object for testing nested object form rendering.
+        /// </summary>
+        [ToolParameter("Optional metadata including source and priority.")]
+        public MetadataInfo Metadata { get; init; }
+
+        /// <summary>
+        /// List of tags for testing array form rendering.
+        /// </summary>
+        [ToolParameter("List of tag strings attached to this message.")]
+        public List<string> Tags { get; init; }
     }
 
     /// <summary>
@@ -45,25 +74,20 @@ namespace Agent.Tools
     /// meaning every invocation will pause the agent and show the LLM-generated
     /// parameters in an editable form before execution.
     ///
-    /// The parameters include multiple types (string, integer, number, boolean)
-    /// to verify that each renders the correct input control.
+    /// Parameters include primitives (string, integer, number, boolean),
+    /// a nested object (MetadataInfo), and an array (List<string> Tags)
+    /// to verify each renders the correct input control.
     /// </summary>
     public sealed class TestApprovalTool : ToolBase<TestApprovalParams>
     {
         public override string Name => "test_approval";
         public override string Description =>
             "A test tool that requires user approval before execution. " +
-            "The LLM-generated parameters (message, count, volume, urgent) are " +
-            "displayed to the user for review and editing. " +
-            "Use this to test the schema-driven editable parameter form in the UI.";
+            "The LLM-generated parameters (message, count, volume, urgent, " +
+            "metadata, tags) are displayed to the user for review and editing. " +
+            "Use this to test the schema-driven editable parameter form including " +
+            "nested objects, arrays, and various input types.";
 
-        /// <summary>
-        /// This tool requires explicit user approval.
-        /// The <see cref="ToolBase{T}.RequiresApproval"/> is set to <c>true</c>
-        /// so that <see cref="ToolBase{T}.ExecuteAsync(string, AgentRuntimeData, string, CancellationToken)"/>
-        /// returns a <c>tool_call</c> interrupt with the parameters and schema,
-        /// allowing the user to review and edit before execution.
-        /// </summary>
         public override bool RequiresApproval => true;
 
         public override Task<ToolResult> ExecuteAsync(
@@ -72,7 +96,6 @@ namespace Agent.Tools
             string toolCallId,
             CancellationToken cancellationToken = default)
         {
-            // Validate
             if (string.IsNullOrEmpty(parameters.Message))
                 return Task.FromResult(ToolResult.FromError("Message is required."));
 
@@ -81,9 +104,19 @@ namespace Agent.Tools
 
             var result = $"Message: '{parameters.Message}' (x{count})\n" +
                          $"Volume: {volume:F2}\n" +
-                         $"Urgent: {(parameters.Urgent ? "Yes" : "No")}\n\n" +
-                         $"Tool executed with approved parameters.";
+                         $"Urgent: {(parameters.Urgent ? "Yes" : "No")}\n";
 
+            if (parameters.Metadata != null)
+            {
+                result += $"Metadata: Source='{parameters.Metadata.Source}', Priority={parameters.Metadata.Priority}\n";
+            }
+
+            if (parameters.Tags is { Count: > 0 })
+            {
+                result += $"Tags: [{string.Join(", ", parameters.Tags)}]\n";
+            }
+
+            result += "\nTool executed with approved parameters.";
             return Task.FromResult(ToolResult.FromSuccess(result));
         }
     }

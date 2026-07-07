@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -13,9 +14,9 @@ namespace Agent.UI.Messages
     /// 
     /// Supports schema-driven editable parameter forms for tool_call interrupts:
     /// when a <see cref="Interrupt.ResponseSchema"/> is provided, the view builds
-    /// dynamic input fields (text, number, boolean, enum) from the JSON Schema,
-    /// pre-filled with the LLM-generated arguments, allowing the user to review
-    /// and edit before approving.
+    /// dynamic input fields (text, number, boolean, enum, nested objects, arrays)
+    /// from the JSON Schema, pre-filled with the LLM-generated arguments,
+    /// allowing the user to review and edit before approving.
     /// </summary>
     public class ToolCallMessageView : MessageViewBase, IStreamMessageView
     {
@@ -32,7 +33,7 @@ namespace Agent.UI.Messages
 
         // ── Schema-driven editable form fields ──
         private readonly VisualElement _schemaFormContainer;
-        private readonly Dictionary<string, VisualElement> _schemaFields = new();
+        private readonly VisualElement _schemaFieldsRoot; // dynamic fields go here
         private readonly Button _approveWithEditButton;
         private readonly Button _denyEditButton;
         private readonly Button _cancelEditButton;
@@ -69,6 +70,10 @@ namespace Agent.UI.Messages
             editHeader.AddToClassList("schema-form-header");
             _schemaFormContainer.Add(editHeader);
 
+            _schemaFieldsRoot = new VisualElement();
+            _schemaFieldsRoot.AddToClassList("schema-fields-root");
+            _schemaFormContainer.Add(_schemaFieldsRoot);
+
             // Edit action buttons row
             var editButtonRow = new VisualElement();
             editButtonRow.AddToClassList("interrupt-button-row");
@@ -97,7 +102,6 @@ namespace Agent.UI.Messages
             _interruptPrompt.AddToClassList("interrupt-prompt");
             _interruptContainer.Add(_interruptPrompt);
 
-            // Approve / Deny buttons (for confirmation interrupts)
             var buttonRow = new VisualElement();
             buttonRow.AddToClassList("interrupt-button-row");
 
@@ -111,13 +115,11 @@ namespace Agent.UI.Messages
 
             _interruptContainer.Add(buttonRow);
 
-            // Option buttons container (for select_option interrupts)
             _optionsContainer = new VisualElement();
             _optionsContainer.AddToClassList("interrupt-options");
             _optionsContainer.style.display = DisplayStyle.None;
             _interruptContainer.Add(_optionsContainer);
 
-            // Input field + Submit (for input_required interrupts)
             _inputContainer = new VisualElement();
             _inputContainer.AddToClassList("interrupt-input-container");
             _inputContainer.style.display = DisplayStyle.None;
@@ -147,25 +149,6 @@ namespace Agent.UI.Messages
 
         // ── Interrupt UI ──
 
-        /// <summary>
-        /// Shows interactive interrupt controls on this tool call entry.
-        /// For "confirmation" reason: shows Approve/Deny buttons.
-        /// For "select_option" reason: shows clickable option buttons.
-        /// For "tool_call" reason with a response schema: shows editable parameter form.
-        /// For other reasons ("input_required"): shows input field + Submit.
-        /// </summary>
-        /// <param name="reason">Interrupt reason from <see cref="InterruptReasons"/>.</param>
-        /// <param name="message">Optional prompt message to display.</param>
-        /// <param name="options">Optional list of options for selection mode.</param>
-        /// <param name="onResolved">Callback invoked with (approved, inputText) when user responds.</param>
-        /// <param name="responseSchema">
-        /// Optional JSON Schema describing expected parameter structure.
-        /// When provided for "tool_call" interrupts, builds editable form fields.
-        /// </param>
-        /// <param name="currentArgsJson">
-        /// The current LLM-generated arguments as a JSON string.
-        /// Used to pre-fill form fields when responseSchema is provided.
-        /// </param>
         public void ShowInterruptControls(
             string reason,
             string message,
@@ -177,14 +160,12 @@ namespace Agent.UI.Messages
             _onResolved = onResolved;
             _currentToolArgsJson = currentArgsJson;
 
-            // For tool_call interrupts with a response schema, show editable parameter form
             if (reason == InterruptReasons.ToolCall)
             {
                 ShowEditableSchemaForm(responseSchema, currentArgsJson);
                 return;
             }
 
-            // Fall back to standard interrupt controls
             _interruptContainer.style.display = DisplayStyle.Flex;
 
             if (!string.IsNullOrEmpty(message))
@@ -200,43 +181,27 @@ namespace Agent.UI.Messages
                     _ => $"Interrupt: {reason}"
                 };
 
-            if (reason == InterruptReasons.Confirmation)
+            switch (reason)
             {
-                ShowApproveDeny(onResolved);
-            }
-            else if (reason == InterruptReasons.Selection && options is { Length: > 0 })
-            {
-                ShowOptionButtons(options, onResolved);
-            }
-            else
-            {
-                ShowInputField(onResolved);
+                case InterruptReasons.InputRequired:
+                    ShowInputField(onResolved);
+                    break;
+                case InterruptReasons.Selection when options is { Length: > 0 }:
+                    ShowOptionButtons(options, onResolved);
+                    break;
+                default:
+                    ShowApproveDeny(onResolved);
+                    break;
             }
         }
 
         // ── Schema-Driven Editable Parameter Form ──
 
-        /// <summary>
-        /// Builds and shows editable form fields from a JSON Schema and pre-fills
-        /// them with the current LLM-generated argument values.
-        /// </summary>
         private void ShowEditableSchemaForm(IReadOnlyDictionary<string, object> schema, string currentArgsJson)
         {
-            if (schema == null)
-            {
-                throw new ArgumentNullException(nameof(schema), "Response schema is required for editable parameter form.");
-            }
-            
             HideInterruptControls();
             _schemaFormContainer.style.display = DisplayStyle.Flex;
-            _schemaFields.Clear();
-
-            // Remove existing dynamic fields (keep header and button row)
-            var childrenToRemove = _schemaFormContainer.Children()
-                .Where(child => child.ClassListContains("schema-field"))
-                .ToList();
-            foreach (var child in childrenToRemove)
-                _schemaFormContainer.Remove(child);
+            _schemaFieldsRoot.Clear();
 
             // Parse current args to pre-fill values
             Dictionary<string, JsonElement> currentValues = null;
@@ -246,37 +211,29 @@ namespace Agent.UI.Messages
                 {
                     currentValues = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(currentArgsJson);
                 }
-                catch { /* ignore parse errors */ }
+                catch { }
             }
 
-            // Extract properties from schema
-            if (schema.TryGetValue("properties", out var propertiesObj) && propertiesObj is IReadOnlyDictionary<string, object> properties)
+            // Extract properties from schema and build fields
+            if (schema.TryGetValue("properties", out var propertiesObj) &&
+                propertiesObj is IReadOnlyDictionary<string, object> properties)
             {
                 foreach (var kvp in properties)
                 {
-                    var propName = kvp.Key;
-                    var propSchema = kvp.Value;
-
-                    if (propSchema is IReadOnlyDictionary<string, object> propDef)
+                    if (kvp.Value is IReadOnlyDictionary<string, object> propDef)
                     {
-                        var field = BuildSchemaField(propName, propDef, currentValues);
+                        var field = BuildSchemaField(kvp.Key, propDef, currentValues);
                         if (field != null)
-                        {
-                            field.AddToClassList("schema-field");
-                            _schemaFormContainer.Insert(_schemaFormContainer.childCount - 1, field);
-                            _schemaFields[propName] = field;
-                        }
+                            _schemaFieldsRoot.Add(field);
                     }
                 }
             }
 
-            // Wire up approve button to collect form values and serialize as JSON
+            // Wire up buttons
             _approveWithEditButton.clicked -= OnApproveWithEdit;
             _approveWithEditButton.clicked += OnApproveWithEdit;
-
             _denyEditButton.clicked -= OnDenyEdit;
             _denyEditButton.clicked += OnDenyEdit;
-
             _cancelEditButton.clicked -= OnCancelEdit;
             _cancelEditButton.clicked += OnCancelEdit;
         }
@@ -300,9 +257,11 @@ namespace Agent.UI.Messages
             _interruptContainer.style.display = DisplayStyle.Flex;
         }
 
+        // ── Recursive Schema Field Builder ──
+
         /// <summary>
-        /// Creates a single form field (label + input) based on the JSON Schema property definition.
-        /// Supports: string, number, integer, boolean, and enum (string with enum values).
+        /// Recursively builds a form field from a JSON Schema property definition.
+        /// Supports: string, integer, number, boolean, enum, object (nested), array.
         /// </summary>
         private static VisualElement BuildSchemaField(
             string propName,
@@ -311,167 +270,312 @@ namespace Agent.UI.Messages
         {
             var type = propDef.TryGetValue("type", out var typeObj) ? typeObj?.ToString() ?? "string" : "string";
             var description = propDef.TryGetValue("description", out var descObj) ? descObj?.ToString() ?? string.Empty : string.Empty;
-            var isRequired = false; // required is tracked at schema root level, optional here
+            var isRequired = false; // tracked at schema root level, optional here
 
             // Get current value if available
-            string currentValue = null;
+            JsonElement? currentElem = null;
             if (currentValues != null && currentValues.TryGetValue(propName, out var element))
-            {
-                currentValue = element.ValueKind switch
-                {
-                    JsonValueKind.String => element.GetString(),
-                    JsonValueKind.Number => element.GetRawText(),
-                    JsonValueKind.True => "true",
-                    JsonValueKind.False => "false",
-                    JsonValueKind.Object => element.GetRawText(),
-                    JsonValueKind.Array => element.GetRawText(),
-                    _ => element.GetRawText()
-                };
-            }
+                currentElem = element;
 
+            // Check for enum values
+            var hasEnum = propDef.TryGetValue("enum", out var enumObj) &&
+                          enumObj is IList { Count: > 0 };
+            var enumList = hasEnum ? (IList)propDef["enum"] : null;
+
+            // Build the top-level container
             var fieldContainer = new VisualElement();
-            fieldContainer.AddToClassList("schema-field-container");
+            fieldContainer.AddToClassList("schema-field");
+            fieldContainer.userData = propName;
 
-            // Label with description tooltip
-            var label = new Label(ToDisplayName(propName));
-            label.AddToClassList("schema-field-label");
-            if (!string.IsNullOrEmpty(description))
-                label.tooltip = description;
-            fieldContainer.Add(label);
-
-            // Check for enum values (stored as array in schema)
-            bool hasEnum = propDef.TryGetValue("enum", out var enumObj) &&
-                           enumObj is System.Collections.IList { Count: > 0 } ;
-            
-            if (hasEnum)
+            switch (type)
             {
-                var enumList = (System.Collections.IList) enumObj;
-                // Dropdown for enum types
-                var dropdown = new DropdownField(enumList.Cast<object>().Select(e => e?.ToString() ?? string.Empty).ToList(), 0);
-                dropdown.AddToClassList("schema-field-input");
-                dropdown.AddToClassList("schema-field-dropdown");
-
-                // Set current value if it matches an option
-                if (currentValue != null)
-                {
-                    var options = dropdown.choices;
-                    var idx = options.IndexOf(currentValue);
-                    if (idx >= 0)
-                        dropdown.index = idx;
-                }
-
-                if (!string.IsNullOrEmpty(description))
-                    dropdown.tooltip = description;
-
-                dropdown.userData = propName;
-                fieldContainer.Add(dropdown);
-            }
-            else
-            {
-                switch (type)
-                {
-                    case "string":
-                    {
-                        var textField = new TextField { multiline = false, value = currentValue ?? string.Empty };
-                        textField.AddToClassList("schema-field-input");
-                        textField.AddToClassList("schema-field-text");
-                        if (!string.IsNullOrEmpty(description))
-                            textField.tooltip = description;
-                        textField.userData = propName;
-                        fieldContainer.Add(textField);
-                        break;
-                    }
-                    case "integer":
-                    {
-                        var intField = new IntegerField { value = TryParseInt(currentValue) };
-                        intField.AddToClassList("schema-field-input");
-                        intField.AddToClassList("schema-field-integer");
-                        if (!string.IsNullOrEmpty(description))
-                            intField.tooltip = description;
-                        intField.userData = propName;
-                        fieldContainer.Add(intField);
-                        break;
-                    }
-                    case "number":
-                    {
-                        var floatField = new FloatField { value = TryParseFloat(currentValue) };
-                        floatField.AddToClassList("schema-field-input");
-                        floatField.AddToClassList("schema-field-number");
-                        if (!string.IsNullOrEmpty(description))
-                            floatField.tooltip = description;
-                        floatField.userData = propName;
-                        fieldContainer.Add(floatField);
-                        break;
-                    }
-                    case "boolean":
-                    {
-                        var toggle = new Toggle { value = currentValue == "true" };
-                        toggle.AddToClassList("schema-field-input");
-                        toggle.AddToClassList("schema-field-toggle");
-                        if (!string.IsNullOrEmpty(description))
-                            toggle.tooltip = description;
-                        toggle.userData = propName;
-                        fieldContainer.Add(toggle);
-                        break;
-                    }
-                    default:
-                    {
-                        // Fallback to text field for unknown types
-                        var textField = new TextField { multiline = false, value = currentValue ?? string.Empty };
-                        textField.AddToClassList("schema-field-input");
-                        textField.AddToClassList("schema-field-text");
-                        textField.tooltip = $"Type: {type}";
-                        textField.userData = propName;
-                        fieldContainer.Add(textField);
-                        break;
-                    }
-                }
+                case "object":
+                    BuildObjectField(fieldContainer, propName, propDef, currentElem, description);
+                    break;
+                case "array":
+                    BuildArrayField(fieldContainer, propName, propDef, currentElem, description);
+                    break;
+                default:
+                    BuildPrimitiveField(fieldContainer, propName, type, description, hasEnum, enumList, currentElem);
+                    break;
             }
 
             return fieldContainer;
         }
 
-        /// <summary>
-        /// Collects values from all schema form fields and serializes them as a JSON string.
-        /// </summary>
-        private string CollectFormValuesAsJson()
+        private static void BuildObjectField(
+            VisualElement container,
+            string propName,
+            IReadOnlyDictionary<string, object> propDef,
+            JsonElement? currentElem,
+            string description)
         {
-            var dict = new Dictionary<string, object>();
+            container.AddToClassList("schema-field-object");
 
-            foreach (var kvp in _schemaFields)
+            var foldout = new Foldout { text = ToDisplayName(propName), value = false };
+            foldout.AddToClassList("schema-field-foldout");
+            container.Add(foldout);
+
+            if (!string.IsNullOrEmpty(description))
             {
-                var propName = kvp.Key;
-                var field = kvp.Value;
+                var desc = new Label(description);
+                desc.AddToClassList("schema-field-description");
+                foldout.Add(desc);
+            }
 
-                var input = field.Q<VisualElement>(className: "schema-field-input");
-                if (input == null) continue;
-
-                object value = input switch
+            // Parse nested values
+            Dictionary<string, JsonElement> nestedValues = null;
+            if (currentElem.HasValue && currentElem.Value.ValueKind == JsonValueKind.Object)
+            {
+                try
                 {
-                    TextField tf => tf.value,
-                    IntegerField intF => intF.value,
-                    FloatField floatF => floatF.value,
-                    Toggle toggle => toggle.value,
-                    DropdownField dropdown => dropdown.value,
-                    _ => null
-                };
+                    nestedValues = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(currentElem.Value.GetRawText());
+                }
+                catch { }
+            }
 
-                if (value != null)
+            if (propDef.TryGetValue("properties", out var subPropsObj) &&
+                subPropsObj is IReadOnlyDictionary<string, object> subProps)
+            {
+                foreach (var subKvp in subProps)
                 {
-                    // Preserve the correct type for JSON serialization
-                    if (input is IntegerField)
-                        dict[propName] = (IntegerField)input;
-                    else if (input is FloatField f)
-                        dict[propName] = (double)f.value; // JSON number
-                    else if (input is Toggle t)
-                        dict[propName] = t.value;
-                    else if (input is TextField tf)
-                        dict[propName] = tf.value;
-                    else if (input is DropdownField dd)
-                        dict[propName] = dd.value;
+                    if (subKvp.Value is IReadOnlyDictionary<string, object> subPropDef)
+                    {
+                        var subField = BuildSchemaField(subKvp.Key, subPropDef, nestedValues);
+                        if (subField != null)
+                            foldout.Add(subField);
+                    }
+                }
+            }
+        }
+
+        private static void BuildArrayField(
+            VisualElement container,
+            string propName,
+            IReadOnlyDictionary<string, object> propDef,
+            JsonElement? currentElem,
+            string description)
+        {
+            container.AddToClassList("schema-field-array");
+
+            var header = new VisualElement();
+            header.AddToClassList("schema-array-header");
+
+            var label = new Label(ToDisplayName(propName));
+            label.AddToClassList("schema-field-label");
+            if (!string.IsNullOrEmpty(description))
+                label.tooltip = description;
+            header.Add(label);
+
+            var addBtn = new Button { text = "+ Add" };
+            addBtn.AddToClassList("schema-array-add-btn");
+            header.Add(addBtn);
+
+            container.Add(header);
+
+            var listContainer = new VisualElement();
+            listContainer.AddToClassList("schema-array-items");
+            container.Add(listContainer);
+
+            // Extract item schema
+            IReadOnlyDictionary<string, object> itemsSchema = null;
+            if (propDef.TryGetValue("items", out var itemsObj) &&
+                itemsObj is IReadOnlyDictionary<string, object> itemsDict)
+            {
+                itemsSchema = itemsDict;
+            }
+
+            string itemType = "string";
+            if (itemsSchema != null)
+                itemType = itemsSchema.TryGetValue("type", out var it) ? it?.ToString() ?? "string" : "string";
+
+            bool itemHasEnum = itemsSchema != null &&
+                               itemsSchema.TryGetValue("enum", out var itemEnumObj) &&
+                               itemEnumObj is IList itemEnumList &&
+                               itemEnumList.Count > 0;
+            IList itemEnumValues = itemHasEnum ? (IList)itemsSchema["enum"] : null;
+
+            // Parse existing array values
+            List<JsonElement> arrayItems = null;
+            if (currentElem.HasValue && currentElem.Value.ValueKind == JsonValueKind.Array)
+            {
+                arrayItems = currentElem.Value.EnumerateArray().ToList();
+            }
+
+            // Populate existing items
+            if (arrayItems != null)
+            {
+                foreach (var item in arrayItems)
+                {
+                    var itemContainer = BuildArrayItem(listContainer, itemsSchema, itemType, itemEnumValues, item, container);
+                    listContainer.Add(itemContainer);
                 }
             }
 
+            // Wire add button
+            addBtn.clicked += () =>
+            {
+                var newItem = BuildArrayItem(listContainer, itemsSchema, itemType, itemEnumValues, null, container);
+                listContainer.Add(newItem);
+            };
+        }
+
+        private static VisualElement BuildArrayItem(
+            VisualElement listContainer,
+            IReadOnlyDictionary<string, object> itemsSchema,
+            string itemType,
+            IList itemEnumValues,
+            JsonElement? itemValue,
+            VisualElement arrayContainer)
+        {
+            var itemContainer = new VisualElement();
+            itemContainer.AddToClassList("schema-field-array-item");
+
+            var itemRow = new VisualElement();
+            itemRow.AddToClassList("schema-array-item-row");
+
+            bool isObjectItem = itemType == "object" && itemsSchema != null;
+
+            if (isObjectItem)
+            {
+                // For array of objects, build nested object fields inline
+                var nestedContainer = new VisualElement();
+                nestedContainer.AddToClassList("schema-field-object");
+                itemRow.Add(nestedContainer);
+
+                Dictionary<string, JsonElement> nestedValues = null;
+                if (itemValue.HasValue && itemValue.Value.ValueKind == JsonValueKind.Object)
+                {
+                    try
+                    {
+                        nestedValues = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(itemValue.Value.GetRawText());
+                    }
+                    catch { }
+                }
+
+                if (itemsSchema.TryGetValue("properties", out var subPropsObj) &&
+                    subPropsObj is IReadOnlyDictionary<string, object> subProps)
+                {
+                    foreach (var subKvp in subProps)
+                    {
+                        if (subKvp.Value is IReadOnlyDictionary<string, object> subPropDef)
+                        {
+                            var subField = BuildSchemaField(subKvp.Key, subPropDef, nestedValues);
+                            if (subField != null)
+                                nestedContainer.Add(subField);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                var input = BuildPrimitiveInput(itemType, GetJsonElementStringValue(itemValue), itemEnumValues, null);
+                if (input != null)
+                {
+                    input.AddToClassList("schema-field-input");
+                    itemRow.Add(input);
+                }
+            }
+
+            var removeBtn = new Button { text = "✕" };
+            removeBtn.AddToClassList("schema-array-remove-btn");
+            removeBtn.clicked += () =>
+            {
+                listContainer.Remove(itemContainer);
+            };
+            itemRow.Add(removeBtn);
+
+            itemContainer.Add(itemRow);
+            return itemContainer;
+        }
+
+        private static void BuildPrimitiveField(
+            VisualElement container,
+            string propName,
+            string type,
+            string description,
+            bool hasEnum,
+            IList enumList,
+            JsonElement? currentElem)
+        {
+            container.AddToClassList("schema-field-primitive");
+
+            string currentValue = GetJsonElementStringValue(currentElem);
+
+            // Label
+            var label = new Label(ToDisplayName(propName));
+            label.AddToClassList("schema-field-label");
+            if (!string.IsNullOrEmpty(description))
+                label.tooltip = description;
+            container.Add(label);
+
+            if (hasEnum && enumList != null)
+            {
+                var dropdown = new DropdownField(
+                    enumList.Cast<object>().Select(e => e?.ToString() ?? string.Empty).ToList(), 0);
+                dropdown.AddToClassList("schema-field-input");
+                dropdown.AddToClassList("schema-field-dropdown");
+
+                if (currentValue != null)
+                {
+                    var idx = dropdown.choices.IndexOf(currentValue);
+                    if (idx >= 0) dropdown.index = idx;
+                }
+                container.Add(dropdown);
+            }
+            else
+            {
+                var input = BuildPrimitiveInput(type, currentValue, null, description);
+                if (input != null)
+                {
+                    input.AddToClassList("schema-field-input");
+                    container.Add(input);
+                }
+            }
+        }
+
+        private static VisualElement BuildPrimitiveInput(
+            string type,
+            string currentValue,
+            IList enumValues,
+            string description)
+        {
+            switch (type)
+            {
+                case "string":
+                    var tf = new TextField { multiline = false, value = currentValue ?? string.Empty };
+                    tf.AddToClassList("schema-field-text");
+                    if (!string.IsNullOrEmpty(description)) tf.tooltip = description;
+                    return tf;
+
+                case "integer":
+                    var intF = new IntegerField { value = TryParseInt(currentValue) };
+                    intF.AddToClassList("schema-field-integer");
+                    return intF;
+
+                case "number":
+                    var floatF = new FloatField { value = TryParseFloat(currentValue) };
+                    floatF.AddToClassList("schema-field-number");
+                    return floatF;
+
+                case "boolean":
+                    var toggle = new Toggle { value = currentValue == "true" };
+                    toggle.AddToClassList("schema-field-toggle");
+                    return toggle;
+
+                default:
+                    var fallback = new TextField { multiline = false, value = currentValue ?? string.Empty };
+                    fallback.AddToClassList("schema-field-text");
+                    fallback.tooltip = $"Type: {type}";
+                    return fallback;
+            }
+        }
+
+        // ── Recursive Value Collection ──
+
+        private string CollectFormValuesAsJson()
+        {
+            var dict = CollectObjectValues(_schemaFieldsRoot);
             try
             {
                 return JsonSerializer.Serialize(dict, new JsonSerializerOptions { WriteIndented = false });
@@ -480,6 +584,97 @@ namespace Agent.UI.Messages
             {
                 return _currentToolArgsJson ?? "{}";
             }
+        }
+
+        private static Dictionary<string, object> CollectObjectValues(VisualElement container)
+        {
+            var result = new Dictionary<string, object>();
+            foreach (var child in container.Children())
+            {
+                if (!child.ClassListContains("schema-field")) continue;
+
+                var propName = child.userData as string;
+                if (string.IsNullOrEmpty(propName)) continue;
+
+                object value = null;
+
+                if (child.ClassListContains("schema-field-primitive"))
+                {
+                    value = CollectPrimitiveValue(child);
+                }
+                else if (child.ClassListContains("schema-field-object"))
+                {
+                    value = CollectNestedObjectValue(child);
+                }
+                else if (child.ClassListContains("schema-field-array"))
+                {
+                    value = CollectArrayValue(child);
+                }
+
+                if (value != null)
+                    result[propName] = value;
+            }
+            return result;
+        }
+
+        private static object CollectNestedObjectValue(VisualElement container)
+        {
+            var foldout = container.Q<Foldout>();
+            if (foldout == null) return null;
+
+            return CollectObjectValues(foldout);
+        }
+
+        private static object CollectArrayValue(VisualElement container)
+        {
+            var listContainer = container.Q<VisualElement>(className: "schema-array-items");
+            if (listContainer == null) return null;
+
+            var items = new List<object>();
+            foreach (var item in listContainer.Children())
+            {
+                if (!item.ClassListContains("schema-field-array-item")) continue;
+
+                var row = item.Q<VisualElement>(className: "schema-array-item-row");
+                if (row == null) continue;
+
+                // Check if it's an object item (has nested fields)
+                var nestedObj = row.Q<VisualElement>(className: "schema-field-object");
+                if (nestedObj != null)
+                {
+                    items.Add(CollectNestedObjectValue(nestedObj));
+                }
+                else
+                {
+                    var input = row.Q<VisualElement>(className: "schema-field-input");
+                    if (input != null)
+                    {
+                        var val = ExtractInputValue(input);
+                        if (val != null) items.Add(val);
+                    }
+                }
+            }
+            return items.Count > 0 ? items : null;
+        }
+
+        private static object CollectPrimitiveValue(VisualElement field)
+        {
+            var input = field.Q<VisualElement>(className: "schema-field-input");
+            if (input == null) return null;
+            return ExtractInputValue(input);
+        }
+
+        private static object ExtractInputValue(VisualElement input)
+        {
+            return input switch
+            {
+                TextField tf => tf.value,
+                IntegerField intF => intF.value,
+                FloatField floatF => (double)floatF.value,
+                Toggle toggle => toggle.value,
+                DropdownField dropdown => dropdown.value,
+                _ => null
+            };
         }
 
         // ── Standard Interrupt Modes ──
@@ -556,10 +751,25 @@ namespace Agent.UI.Messages
 
         // ── Utility Helpers ──
 
+        private static string GetJsonElementStringValue(JsonElement? element)
+        {
+            if (element == null) return null;
+            var e = element.Value;
+            return e.ValueKind switch
+            {
+                JsonValueKind.String => e.GetString(),
+                JsonValueKind.Number => e.GetRawText(),
+                JsonValueKind.True => "true",
+                JsonValueKind.False => "false",
+                JsonValueKind.Object => e.GetRawText(),
+                JsonValueKind.Array => e.GetRawText(),
+                _ => e.GetRawText()
+            };
+        }
+
         private static int TryParseInt(string value)
         {
             if (value == null) return 0;
-            // Remove trailing ".0" if present (e.g., "5.0" -> "5")
             if (value.EndsWith(".0"))
                 value = value[..^2];
             return int.TryParse(value, System.Globalization.NumberStyles.Integer,
@@ -576,16 +786,15 @@ namespace Agent.UI.Messages
         private static string ToDisplayName(string camelCase)
         {
             if (string.IsNullOrEmpty(camelCase)) return camelCase;
-            // Convert camelCase to display name: "emotionType" -> "Emotion Type"
-            var result = new System.Text.StringBuilder(camelCase.Length + 2);
-            result.Append(char.ToUpperInvariant(camelCase[0]));
+            var sb = new System.Text.StringBuilder(camelCase.Length + 2);
+            sb.Append(char.ToUpperInvariant(camelCase[0]));
             for (int i = 1; i < camelCase.Length; i++)
             {
                 if (char.IsUpper(camelCase[i]))
-                    result.Append(' ');
-                result.Append(camelCase[i]);
+                    sb.Append(' ');
+                sb.Append(camelCase[i]);
             }
-            return result.ToString();
+            return sb.ToString();
         }
     }
 }

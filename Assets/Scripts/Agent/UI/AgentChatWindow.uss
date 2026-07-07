@@ -540,6 +540,104 @@
     color: white;
 }
 
+/* ── Schema Foldout / Nested Object ── */
+.schema-field-object {
+    margin-bottom: 4px;
+}
+
+.schema-field-foldout {
+    font-size: 13px;
+    color: rgb(160, 170, 190);
+    unity-font-style: bold;
+    margin-bottom: 2px;
+}
+
+.schema-field-foldout .unity-foldout__toggle {
+    margin-right: 4px;
+}
+
+.schema-field-foldout .unity-foldout__content {
+    margin-left: 14px;
+    padding-left: 8px;
+    border-left-color: rgb(70, 70, 80);
+    border-left-width: 1px;
+}
+
+.schema-field-description {
+    font-size: 11px;
+    color: rgb(120, 130, 150);
+    margin-bottom: 4px;
+    margin-top: 2px;
+    white-space: normal;
+}
+
+/* ── Schema Array Fields ── */
+.schema-field-array {
+    margin-bottom: 8px;
+}
+
+.schema-array-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+}
+
+.schema-array-add-btn {
+    font-size: 12px;
+    color: rgb(100, 200, 140);
+    background-color: rgb(40, 55, 45);
+    border-color: rgb(60, 120, 80);
+    border-width: 1px;
+    border-radius: 4px;
+    padding: 2px 10px;
+    unity-text-align: middle-center;
+    flex-shrink: 0;
+}
+
+.schema-array-add-btn:hover {
+    background-color: rgb(50, 75, 60);
+    color: rgb(140, 240, 180);
+    border-color: rgb(80, 160, 100);
+}
+
+.schema-array-items {
+    flex-direction: column;
+    gap: 4px;
+}
+
+.schema-field-array-item {
+    margin-bottom: 2px;
+}
+
+.schema-array-item-row {
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+}
+
+.schema-array-remove-btn {
+    font-size: 12px;
+    color: rgb(220, 100, 100);
+    background-color: transparent;
+    border-color: rgb(80, 50, 50);
+    border-width: 1px;
+    border-radius: 4px;
+    padding: 2px 6px;
+    flex-shrink: 0;
+    unity-text-align: middle-center;
+    min-width: 24px;
+}
+
+.schema-array-remove-btn:hover {
+    background-color: rgb(80, 40, 40);
+    color: rgb(255, 120, 120);
+}
+
+.schema-fields-root {
+    flex-direction: column;
+}
+
 /* ── Error Message ── */
 .message-error {
     background-color: rgb(60, 35, 35);
