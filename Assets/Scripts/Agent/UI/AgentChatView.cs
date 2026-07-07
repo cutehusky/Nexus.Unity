@@ -245,20 +245,36 @@ namespace Agent.UI
         /// Shows interactive interrupt controls on an existing tool call entry.
         /// The user can approve/deny (for "confirmation" interrupts),
         /// click option buttons (for "select_option" interrupts),
-        /// or provide input (for "tool_call" / "input_required" interrupts).
+        /// provide input (for "tool_call" / "input_required" interrupts),
+        /// or edit parameters in a schema-driven form (for "tool_call" with responseSchema).
         /// </summary>
         /// <param name="toolCallId">The tool call ID to target.</param>
         /// <param name="reason">Interrupt reason (e.g., "confirmation", "select_option", "tool_call", "input_required").</param>
         /// <param name="message">Optional prompt message.</param>
         /// <param name="options">Optional list of options for selection mode.</param>
         /// <param name="onResolved">Callback invoked with (approved, inputText) on user response.</param>
+        /// <param name="responseSchema">
+        /// Optional JSON Schema describing expected parameter structure.
+        /// When provided for "tool_call" interrupts, builds editable form fields.
+        /// </param>
+        /// <param name="currentArgsJson">
+        /// The current LLM-generated arguments as a JSON string.
+        /// Used to pre-fill form fields when responseSchema is provided.
+        /// </param>
         /// <returns>True if the tool call entry was found and controls were shown.</returns>
-        public bool ShowToolCallInterrupt(string toolCallId, string reason, string message, string[] options, Action<bool, string> onResolved)
+        public bool ShowToolCallInterrupt(
+            string toolCallId,
+            string reason,
+            string message,
+            string[] options,
+            Action<bool, string> onResolved,
+            IReadOnlyDictionary<string, object> responseSchema = null,
+            string currentArgsJson = null)
         {
             if (!_messageViewsTracking.TryGetValue(toolCallId, out var view) || view is not ToolCallMessageView tool)
                 return false;
 
-            tool.ShowInterruptControls(reason, message, options, onResolved);
+            tool.ShowInterruptControls(reason, message, options, onResolved, responseSchema, currentArgsJson);
             return true;
         }
 

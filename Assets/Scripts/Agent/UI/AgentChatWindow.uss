@@ -65,7 +65,7 @@
 .input-field {
     flex-grow: 1;
     flex-shrink: 1;
-    height: 36px;
+    height: 42px;
     min-width: 60px;
     font-size: 14px;
     color: rgb(220, 220, 220);
@@ -442,6 +442,102 @@
     background-color: rgb(60, 120, 220);
     color: white;
     border-color: rgb(60, 120, 220);
+}
+
+/* ── Schema-Driven Form (Editable Tool Parameters) ── */
+.schema-form-container {
+    margin-top: 6px;
+    padding: 8px 10px;
+    background-color: rgb(35, 40, 50);
+    border-left-color: rgb(80, 140, 220);
+    border-left-width: 2px;
+    border-radius: 4px;
+}
+
+.schema-form-header {
+    font-size: 13px;
+    color: rgb(100, 180, 255);
+    margin-bottom: 6px;
+    unity-font-style: bold;
+}
+
+.schema-field {
+    margin-bottom: 6px;
+}
+
+.schema-field-container {
+    flex-direction: column;
+    margin-bottom: 8px;
+}
+
+.schema-field-label {
+    font-size: 12px;
+    color: rgb(160, 170, 190);
+    margin-bottom: 3px;
+    unity-font-style: bold;
+}
+
+.schema-field-input {
+    flex-grow: 1;
+    font-size: 13px;
+    color: rgb(210, 210, 215);
+    background-color: rgb(50, 50, 58);
+    border-color: rgb(70, 70, 80);
+    border-width: 1px;
+    border-radius: 4px;
+    padding-left: 8px;
+    padding-right: 8px;
+    min-height: 28px;
+}
+
+.schema-field-text {
+    white-space: normal;
+}
+
+.schema-field-integer,
+.schema-field-number {
+    width: 120px;
+}
+
+.schema-field-toggle {
+    flex-direction: row;
+    margin-top: 4px;
+    font-size: 13px;
+    color: rgb(210, 210, 215);
+}
+
+.schema-field-dropdown {
+    min-height: 28px;
+    background-color: rgb(50, 50, 58);
+    border-color: rgb(70, 70, 80);
+    border-width: 1px;
+    border-radius: 4px;
+    padding-left: 8px;
+    color: rgb(210, 210, 215);
+    font-size: 13px;
+}
+
+.schema-field-dropdown:focus {
+    border-color: rgb(100, 180, 255);
+}
+
+.schema-field-input:focus {
+    border-color: rgb(100, 180, 255);
+}
+
+.interrupt-cancel-btn {
+    font-size: 13px;
+    color: rgb(180, 180, 190);
+    background-color: rgb(60, 60, 68);
+    border-radius: 4px;
+    border-width: 0;
+    padding: 6px 16px;
+    unity-text-align: middle-center;
+}
+
+.interrupt-cancel-btn:hover {
+    background-color: rgb(80, 80, 90);
+    color: white;
 }
 
 /* ── Error Message ── */

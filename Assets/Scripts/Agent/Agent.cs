@@ -10,6 +10,7 @@ using Nexus.Core.LLM;
 using Nexus.Core.ReAct;
 using Nexus.Core.Tools;
 using Nexus.Core.Logger;
+using Nexus.Core.Tools.BuiltIn;
 using Nexus.OpenAI;
 using UnityEngine;
 using UnityEngine.Serialization;
@@ -55,7 +56,9 @@ namespace Agent
             "  For example: use 'joy' when happy, 'sorrow' when sympathetic, 'angry' when frustrated, " +
             "'fun' when being playful, 'neutral' for calm responses.\n" +
             "- Keep responses brief (1-3 sentences typically).\n" +
-            "- You can also use 'fun' for light-hearted or joking responses.";
+            "- You can also use 'fun' for light-hearted or joking responses.\n" +
+            "- You have access to a test_approval tool for testing parameter approval. " +
+            "When asked, use test_approval with a message, count, volume, and urgent flag.";
 
         // Agent instance
         private ReActAgent<string> _agent;
@@ -121,7 +124,7 @@ namespace Agent
 
                 // ── File Logger ──
                 var logPath = System.IO.Path.Combine(Application.persistentDataPath, "Logs", $"{agentId}_{DateTime.Now:yyyyMMdd_HHmmss}.log");
-                _logger = new FileLogger(logPath, Nexus.Core.Logger.LogLevel.Trace, append: false);
+                _logger = new FileLogger(logPath, append: false);
                 Debug.Log($"[Startup] Agent logging to: {logPath}");
 
                 _llmProvider = new OpenAiLlmProvider(
@@ -160,9 +163,15 @@ namespace Agent
                 }
 
                 // ── Register Interrupt/Input Tools ──
-                _toolCollection.Register(new Tools.ApproveActionTool());
-                _toolCollection.Register(new Tools.AskUserTool());
-                _toolCollection.Register(new Tools.SelectOptionTool());
+                _toolCollection.Register(new UserConfirmTool());
+                _toolCollection.Register(new AskUserTool());
+                _toolCollection.Register(new SelectOptionTool());
+
+                // ── Register Test Approval Tool (RequiresApproval = true) ──
+                // This tool demonstrates the schema-driven editable parameter form.
+                // When called, the agent pauses and shows the LLM-generated parameters
+                // (message, count, volume, urgent) in editable form fields.
+                _toolCollection.Register(new Tools.TestApprovalTool());
 
                 // Optionally register built-in tools (datetime, calculate, etc.)
                 // BuiltInTools.RegisterAll(_toolCollection);

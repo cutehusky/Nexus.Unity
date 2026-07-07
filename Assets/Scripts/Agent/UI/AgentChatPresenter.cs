@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Nexus.Core.Agent;
@@ -298,9 +299,10 @@ namespace Agent.UI
         /// <summary>
         /// Handles agent interrupts by displaying interactive controls on the
         /// relevant tool call entries. For "confirmation" interrupts, the user
-        /// can Approve/Deny. For "tool_call" / "input_required", the user can
-        /// type a value and Submit. Resolved responses are sent back as
-        /// <see cref="ResolvedInterrupt"/> when the agent resumes.
+        /// can Approve/Deny. For "tool_call" with a response schema, the user
+        /// can review and edit parameters in a dynamic form. For "input_required",
+        /// the user can type a value and Submit. Resolved responses are sent back
+        /// as <see cref="ResolvedInterrupt"/> when the agent resumes.
         /// </summary>
         private void HandleInterrupt(IReadOnlyList<Interrupt> interrupts)
         {
@@ -314,12 +316,20 @@ namespace Agent.UI
                     // Extract options from metadata (for select_option interrupts)
                     var options = ExtractOptionsFromMetadata(interrupt.Metadata);
 
+                    // Extract response schema for schema-driven editable parameter forms
+                    var responseSchema = interrupt.ResponseSchema;
+
+                    // Extract current LLM-generated args from metadata (set by ToolResult.FromToolCallInterrupt)
+                    var currentArgs = ExtractCurrentArgs(interrupt.Metadata);
+
                     var shown = _view.ShowToolCallInterrupt(
                         interrupt.ToolCallId,
                         interrupt.Reason,
                         interrupt.Message ?? string.Empty,
                         options,
-                        (approved, input) => OnInterruptResolved(interrupt.Id, approved, input));
+                        (approved, input) => OnInterruptResolved(interrupt.Id, approved, input),
+                        responseSchema,
+                        currentArgs);
 
                     if (shown)
                         continue; // skip the generic notification
@@ -352,9 +362,34 @@ namespace Agent.UI
         }
 
         /// <summary>
+        /// Extracts the current LLM-generated tool arguments from interrupt metadata.
+        /// The metadata is set by <see cref="ToolResult.FromToolCallInterrupt"/> with key "toolArgs".
+        /// Falls back to "funcArgs" for backward compatibility with other interrupt sources.
+        /// </summary>
+        private static string ExtractCurrentArgs(IReadOnlyDictionary<string, object> metadata)
+        {
+            if (metadata == null)
+                return null;
+
+            // Primary key: "toolArgs" (set by ToolResult.FromToolCallInterrupt in Nexus.Core)
+            if (metadata.TryGetValue("toolArgs", out var toolArgsObj) && toolArgsObj is string toolArgsStr)
+                return toolArgsStr;
+
+            // Fallback key: "funcArgs" (set by some interrupt sources)
+            if (metadata.TryGetValue("funcArgs", out var funcArgsObj) && funcArgsObj is string funcArgsStr)
+                return funcArgsStr;
+
+            return null;
+        }
+
+        /// <summary>
         /// Called when the user responds to a single interrupt (via approve/deny or input submit).
         /// Only resumes the agent when ALL pending interrupts have been resolved.
         /// Unresolved interrupts are defaulted to Cancelled status.
+        ///
+        /// For tool_call interrupts with a JSON payload, the payload string is parsed
+        /// into a Dictionary so the agent framework can re-serialize it properly
+        /// (avoiding double-encoding of JSON strings).
         /// </summary>
         private void OnInterruptResolved(string interruptId, bool approved, string input)
         {
@@ -371,12 +406,29 @@ namespace Agent.UI
                 Debug.LogWarning($"[AgentChatPresenter] Interrupt {interruptId} already resolved.");
                 return;
             }
-            
+
+            object payload = null;
+            if (approved && !string.IsNullOrEmpty(input))
+            {
+                // For tool_call interrupts with JSON payload (edited parameters),
+                // parse the JSON string into a Dictionary to prevent double-encoding
+                // when the agent framework calls JsonSerializer.Serialize(Payload).
+                var pending = _pendingInterrupts.FirstOrDefault(p => p.Id == interruptId);
+                if (pending?.Reason == InterruptReasons.ToolCall)
+                {
+                    payload = TryParseJsonPayload(input) ?? input;
+                }
+                else
+                {
+                    payload = input;
+                }
+            }
+
             var resolvedInterrupt = new ResolvedInterrupt
             {
                 InterruptId = interruptId,
                 Status = approved ? InterruptResolutionStatus.Resolved : InterruptResolutionStatus.Cancelled,
-                Payload = approved ? input : null
+                Payload = payload
             };
             _resolvedInterrupts.Add(resolvedInterrupt);
             if (_resolvedInterrupts.Count < _pendingInterrupts.Count)
@@ -385,6 +437,29 @@ namespace Agent.UI
             }
 
             _ = TryResumeWithInterruptResolutionAsync();
+        }
+
+        /// <summary>
+        /// Attempts to parse a JSON string into a Dictionary for proper serialization.
+        /// Returns null if the input is not a valid JSON object.
+        /// </summary>
+        private static object TryParseJsonPayload(string input)
+        {
+            if (string.IsNullOrEmpty(input))
+                return null;
+
+            try
+            {
+                using var doc = JsonDocument.Parse(input);
+                if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object)
+                {
+                    // Parse JSON object into a Dictionary for proper re-serialization
+                    return JsonSerializer.Deserialize<Dictionary<string, object>>(input);
+                }
+            }
+            catch { /* not JSON, return null to use raw string */ }
+
+            return null;
         }
 
         // ── Public API ──
