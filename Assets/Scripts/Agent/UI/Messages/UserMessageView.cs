@@ -47,10 +47,16 @@ namespace Agent.UI.Messages
             branchIndicator.Add(branchButtons);
 
             var prevBranchBtn = new Button(() => { }) { text = "◀" };
+            prevBranchBtn.AddToClassList("ds-btn");
+            prevBranchBtn.AddToClassList("ds-btn--ghost");
+            prevBranchBtn.AddToClassList("ds-btn--sm");
             prevBranchBtn.AddToClassList("branch-button");
             branchButtons.Add(prevBranchBtn);
 
             var nextBranchBtn = new Button(() => { }) { text = "▶" };
+            nextBranchBtn.AddToClassList("ds-btn");
+            nextBranchBtn.AddToClassList("ds-btn--ghost");
+            nextBranchBtn.AddToClassList("ds-btn--sm");
             nextBranchBtn.AddToClassList("branch-button");
             branchButtons.Add(nextBranchBtn);
 
@@ -67,6 +73,9 @@ namespace Agent.UI.Messages
             {
                 text = "↻ Regenerate"
             };
+            regenButton.AddToClassList("ds-btn");
+            regenButton.AddToClassList("ds-btn--ghost");
+            regenButton.AddToClassList("ds-btn--sm");
             regenButton.AddToClassList("regenerate-button");
             Root.Add(regenButton);
         }

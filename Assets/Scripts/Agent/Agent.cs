@@ -2,10 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading;
-using System.Threading.Tasks;
 using Nexus.Core.Agent;
 using Nexus.Core.Agent.Event;
-using Nexus.Core.Agent.Messages;
 using Nexus.Core.LLM;
 using Nexus.Core.ReAct;
 using Nexus.Core.Tools;
@@ -13,7 +11,6 @@ using Nexus.Core.Logger;
 using Nexus.Core.Tools.BuiltIn;
 using Nexus.OpenAI;
 using UnityEngine;
-using UnityEngine.Serialization;
 
 namespace Agent
 {

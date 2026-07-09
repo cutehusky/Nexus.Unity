@@ -1,15 +1,16 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
+    <Style src="project://database/Assets/DesignSystem/Resources/UI/Styles/DesignSystem/DesignSystem.uss?fileID=7433441132597879392&amp;guid=2fe121bab235f2a4f8cbc07737f87fe2&amp;type=3#DesignSystem"/>
     <Style src="project://database/Assets/Scripts/Agent/UI/AgentChatWindow.uss?fileID=7433441132597879392&amp;guid=189b3b7ff0f1c9e48885e4410f3c9804&amp;type=3#AgentChatWindow"/>
-    <ui:VisualElement name="Root">
-        <ui:VisualElement name="ViewportArea" class="viewport-area" style="opacity: 0;">
+    <ui:VisualElement name="Root" >
+        <ui:VisualElement name="ViewportArea" class="viewport-area" style="opacity: 0; display: flex; visibility: visible;">
             <ui:Label name="ViewportLabel" text="VRM Character" class="viewport-label"/>
         </ui:VisualElement>
         <ui:VisualElement name="ChatWindow" class="chat-window">
             <ui:ScrollView name="MessageList" class="message-list"/>
             <ui:VisualElement name="InputArea" class="input-area">
-                <ui:TextField name="InputField" multiline="false" placeholder="Type a message..." class="input-field"/>
-                <ui:Button name="StopButton" text="■" class="stop-button"/>
-                <ui:Button name="SendButton" text="Send" class="send-button"/>
+                <ui:TextField name="InputField" multiline="false" placeholder="Type a message..." class="ds-input input-field"/>
+                <ui:Button name="StopButton" text="■" class="ds-btn ds-btn--icon stop-button"/>
+                <ui:Button name="SendButton" text="Send" class="ds-btn ds-btn--primary send-button"/>
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>

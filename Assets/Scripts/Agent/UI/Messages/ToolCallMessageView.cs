@@ -40,9 +40,17 @@ namespace Agent.UI.Messages
         private readonly Button _denyEditButton;
         private readonly Button _cancelEditButton;
 
+        // Multi-select state
+        private readonly List<Toggle> _multiSelectToggles = new();
+        private readonly VisualElement _customItemsContainer;
+        private readonly Button _addCustomItemBtn;
+        private readonly Button _multiSelectSubmitBtn;
+        private readonly Button _multiSelectDenyBtn;
+
         // State
         private Action<bool, string> _onResolved;
         private string _currentToolArgsJson;
+        private bool _isOtherInputMode;
 
         public bool IsStreaming { get; private set; }
 
@@ -81,14 +89,20 @@ namespace Agent.UI.Messages
             editButtonRow.AddToClassList("interrupt-button-row");
 
             _approveWithEditButton = new Button { text = "✓ Approve & Execute" };
+            _approveWithEditButton.AddToClassList("ds-btn");
+            _approveWithEditButton.AddToClassList("ds-btn--primary");
             _approveWithEditButton.AddToClassList("interrupt-approve-btn");
             editButtonRow.Add(_approveWithEditButton);
 
             _denyEditButton = new Button { text = "✗ Deny" };
+            _denyEditButton.AddToClassList("ds-btn");
+            _denyEditButton.AddToClassList("ds-btn--danger");
             _denyEditButton.AddToClassList("interrupt-deny-btn");
             editButtonRow.Add(_denyEditButton);
 
             _cancelEditButton = new Button { text = "Cancel" };
+            _cancelEditButton.AddToClassList("ds-btn");
+            _cancelEditButton.AddToClassList("ds-btn--ghost");
             _cancelEditButton.AddToClassList("interrupt-cancel-btn");
             editButtonRow.Add(_cancelEditButton);
 
@@ -108,10 +122,14 @@ namespace Agent.UI.Messages
             buttonRow.AddToClassList("interrupt-button-row");
 
             _approveButton = new Button { text = "✓ Approve" };
+            _approveButton.AddToClassList("ds-btn");
+            _approveButton.AddToClassList("ds-btn--primary");
             _approveButton.AddToClassList("interrupt-approve-btn");
             buttonRow.Add(_approveButton);
 
             _denyButton = new Button { text = "✗ Deny" };
+            _denyButton.AddToClassList("ds-btn");
+            _denyButton.AddToClassList("ds-btn--danger");
             _denyButton.AddToClassList("interrupt-deny-btn");
             buttonRow.Add(_denyButton);
 
@@ -123,6 +141,8 @@ namespace Agent.UI.Messages
             _interruptContainer.Add(_optionsContainer);
 
             _optionsDenyButton = new Button { text = "✗ Deny" };
+            _optionsDenyButton.AddToClassList("ds-btn");
+            _optionsDenyButton.AddToClassList("ds-btn--danger");
             _optionsDenyButton.AddToClassList("interrupt-deny-btn");
             _optionsDenyButton.style.display = DisplayStyle.None;
             _interruptContainer.Add(_optionsDenyButton);
@@ -132,18 +152,55 @@ namespace Agent.UI.Messages
             _inputContainer.style.display = DisplayStyle.None;
 
             _inputField = new TextField { multiline = false };
+            _inputField.AddToClassList("ds-input");
             _inputField.AddToClassList("interrupt-input");
             _inputContainer.Add(_inputField);
 
             _submitButton = new Button { text = "Submit" };
+            _submitButton.AddToClassList("ds-btn");
+            _submitButton.AddToClassList("ds-btn--primary");
             _submitButton.AddToClassList("interrupt-submit-btn");
             _inputContainer.Add(_submitButton);
 
             _inputDenyButton = new Button { text = "✗ Deny" };
+            _inputDenyButton.AddToClassList("ds-btn");
+            _inputDenyButton.AddToClassList("ds-btn--danger");
             _inputDenyButton.AddToClassList("interrupt-deny-btn");
             _inputContainer.Add(_inputDenyButton);
 
             _interruptContainer.Add(_inputContainer);
+
+            // ── Multi-select / Custom Items UI ──
+            _customItemsContainer = new VisualElement();
+            _customItemsContainer.AddToClassList("interrupt-custom-items");
+            _customItemsContainer.style.display = DisplayStyle.None;
+            _interruptContainer.Add(_customItemsContainer);
+
+            _addCustomItemBtn = new Button { text = "+ Add custom value" };
+            _addCustomItemBtn.AddToClassList("ds-btn");
+            _addCustomItemBtn.AddToClassList("ds-btn--ghost");
+            _addCustomItemBtn.AddToClassList("ds-btn--sm");
+            _addCustomItemBtn.AddToClassList("interrupt-add-custom-btn");
+            _addCustomItemBtn.style.display = DisplayStyle.None;
+            _interruptContainer.Add(_addCustomItemBtn);
+
+            var multiSelectButtonRow = new VisualElement();
+            multiSelectButtonRow.AddToClassList("interrupt-button-row");
+            multiSelectButtonRow.style.display = DisplayStyle.None;
+
+            _multiSelectSubmitBtn = new Button { text = "✓ Submit Selection" };
+            _multiSelectSubmitBtn.AddToClassList("ds-btn");
+            _multiSelectSubmitBtn.AddToClassList("ds-btn--primary");
+            _multiSelectSubmitBtn.AddToClassList("interrupt-submit-btn");
+            multiSelectButtonRow.Add(_multiSelectSubmitBtn);
+
+            _multiSelectDenyBtn = new Button { text = "✗ Deny" };
+            _multiSelectDenyBtn.AddToClassList("ds-btn");
+            _multiSelectDenyBtn.AddToClassList("ds-btn--danger");
+            _multiSelectDenyBtn.AddToClassList("interrupt-deny-btn");
+            multiSelectButtonRow.Add(_multiSelectDenyBtn);
+
+            _interruptContainer.Add(multiSelectButtonRow);
 
             Root.Add(_interruptContainer);
         }
@@ -166,10 +223,14 @@ namespace Agent.UI.Messages
             string[] options,
             Action<bool, string> onResolved,
             IReadOnlyDictionary<string, object> responseSchema = null,
-            string currentArgsJson = null)
+            string currentArgsJson = null,
+            bool allowOther = false,
+            bool multiSelect = false)
         {
             _onResolved = onResolved;
             _currentToolArgsJson = currentArgsJson;
+            _isOtherInputMode = false;
+            _multiSelectToggles.Clear();
 
             if (reason == InterruptReasons.ToolCall)
             {
@@ -198,7 +259,7 @@ namespace Agent.UI.Messages
                     ShowInputField(onResolved);
                     break;
                 case InterruptReasons.Selection when options is { Length: > 0 }:
-                    ShowOptionButtons(options, onResolved);
+                    ShowOptionButtons(options, onResolved, allowOther, multiSelect);
                     break;
                 default:
                     ShowApproveDeny(onResolved);
@@ -379,6 +440,9 @@ namespace Agent.UI.Messages
             header.Add(label);
 
             var addBtn = new Button { text = "+ Add" };
+            addBtn.AddToClassList("ds-btn");
+            addBtn.AddToClassList("ds-btn--ghost");
+            addBtn.AddToClassList("ds-btn--sm");
             addBtn.AddToClassList("schema-array-add-btn");
             header.Add(addBtn);
 
@@ -489,6 +553,9 @@ namespace Agent.UI.Messages
             }
 
             var removeBtn = new Button { text = "✕" };
+            removeBtn.AddToClassList("ds-btn");
+            removeBtn.AddToClassList("ds-btn--ghost");
+            removeBtn.AddToClassList("ds-btn--sm");
             removeBtn.AddToClassList("schema-array-remove-btn");
             removeBtn.clicked += () =>
             {
@@ -524,6 +591,7 @@ namespace Agent.UI.Messages
             {
                 var dropdown = new DropdownField(
                     enumList.Cast<object>().Select(e => e?.ToString() ?? string.Empty).ToList(), 0);
+                dropdown.AddToClassList("ds-dropdown");
                 dropdown.AddToClassList("schema-field-input");
                 dropdown.AddToClassList("schema-field-dropdown");
 
@@ -555,27 +623,32 @@ namespace Agent.UI.Messages
             {
                 case "string":
                     var tf = new TextField { multiline = false, value = currentValue ?? string.Empty };
+                    tf.AddToClassList("ds-input");
                     tf.AddToClassList("schema-field-text");
                     if (!string.IsNullOrEmpty(description)) tf.tooltip = description;
                     return tf;
 
                 case "integer":
                     var intF = new IntegerField { value = TryParseInt(currentValue) };
+                    intF.AddToClassList("ds-input");
                     intF.AddToClassList("schema-field-integer");
                     return intF;
 
                 case "number":
                     var floatF = new FloatField { value = TryParseFloat(currentValue) };
+                    floatF.AddToClassList("ds-input");
                     floatF.AddToClassList("schema-field-number");
                     return floatF;
 
                 case "boolean":
                     var toggle = new Toggle { value = currentValue == "true" };
+                    toggle.AddToClassList("ds-check");
                     toggle.AddToClassList("schema-field-toggle");
                     return toggle;
 
                 default:
                     var fallback = new TextField { multiline = false, value = currentValue ?? string.Empty };
+                    fallback.AddToClassList("ds-input");
                     fallback.AddToClassList("schema-field-text");
                     fallback.tooltip = $"Type: {type}";
                     return fallback;
@@ -708,48 +781,230 @@ namespace Agent.UI.Messages
             };
         }
 
-        private void ShowOptionButtons(string[] options, Action<bool, string> onResolved)
+        private void ShowOptionButtons(string[] options, Action<bool, string> onResolved, bool allowOther = false, bool multiSelect = false)
         {
-            HideAllModes();
+            _isOtherInputMode = false;
+            _multiSelectToggles.Clear();
+            _optionsContainer.Clear();
+            _customItemsContainer.Clear();
+
+            // Clear any previous wiring
+            _submitButton.clicked -= OnOtherSubmit;
+            _submitButton.clicked -= OnInputSubmit;
+            _inputDenyButton.clicked -= OnOtherCancel;
+            _inputDenyButton.clicked -= OnInputDeny;
+            _multiSelectSubmitBtn.clicked -= OnMultiSelectSubmit;
+            _multiSelectDenyBtn.clicked -= OnMultiSelectDeny;
+            _addCustomItemBtn.clicked -= OnAddCustomItem;
+
+            if (multiSelect)
+            {
+                // ── Multi-select mode: checkboxes + custom items + submit/deny ──
+                HideAllModes();
+                _optionsContainer.style.display = DisplayStyle.Flex;
+                _optionsDenyButton.style.display = DisplayStyle.None;
+
+                foreach (var option in options)
+                {
+                    var toggle = new Toggle { text = option, value = false };
+                    toggle.AddToClassList("ds-check");
+                    toggle.AddToClassList("interrupt-option-check");
+                    _optionsContainer.Add(toggle);
+                    _multiSelectToggles.Add(toggle);
+                }
+
+                // Custom items section (for "Other" entries)
+                if (allowOther)
+                {
+                    _customItemsContainer.style.display = DisplayStyle.Flex;
+                    _addCustomItemBtn.style.display = DisplayStyle.Flex;
+                    _addCustomItemBtn.clicked += OnAddCustomItem;
+                }
+
+                // Show submit/deny row
+                var btnRow = _multiSelectSubmitBtn.parent;
+                if (btnRow != null)
+                    btnRow.style.display = DisplayStyle.Flex;
+
+                _multiSelectSubmitBtn.clicked += OnMultiSelectSubmit;
+                _multiSelectDenyBtn.clicked += OnMultiSelectDeny;
+            }
+            else
+            {
+                // ── Single-select mode: buttons + optional "Other..." ──
+                HideAllModes();
+                _optionsContainer.style.display = DisplayStyle.Flex;
+                _optionsDenyButton.style.display = DisplayStyle.Flex;
+
+                foreach (var option in options)
+                {
+                    var btn = new Button { text = option };
+                    btn.AddToClassList("ds-btn");
+                    btn.AddToClassList("ds-btn--ghost");
+                    btn.AddToClassList("interrupt-option-btn");
+                    var capturedOption = option;
+                    btn.clicked += () =>
+                    {
+                        HideInterruptControls();
+                        onResolved(true, capturedOption);
+                    };
+                    _optionsContainer.Add(btn);
+                }
+
+                // Add "Other..." button if allowed
+                if (allowOther)
+                {
+                    var otherBtn = new Button { text = "Other..." };
+                    otherBtn.AddToClassList("ds-btn");
+                    otherBtn.AddToClassList("ds-btn--ghost");
+                    otherBtn.AddToClassList("interrupt-option-btn");
+                    otherBtn.AddToClassList("interrupt-other-btn");
+                    otherBtn.clicked += () => ShowOtherInputField();
+                    _optionsContainer.Add(otherBtn);
+                }
+
+                _optionsDenyButton.clicked += () =>
+                {
+                    HideInterruptControls();
+                    onResolved(false, "denied");
+                };
+            }
+        }
+
+        // ── Multi-select: Custom Item (like array view) ──
+
+        private void OnAddCustomItem()
+        {
+            var itemRow = new VisualElement();
+            itemRow.AddToClassList("interrupt-custom-item-row");
+
+            var textField = new TextField { multiline = false, value = string.Empty };
+            textField.AddToClassList("ds-input");
+            textField.AddToClassList("interrupt-custom-item-input");
+            itemRow.Add(textField);
+
+            var removeBtn = new Button { text = "✕" };
+            removeBtn.AddToClassList("ds-btn");
+            removeBtn.AddToClassList("ds-btn--ghost");
+            removeBtn.AddToClassList("ds-btn--sm");
+            removeBtn.AddToClassList("interrupt-custom-remove-btn");
+            removeBtn.clicked += () => _customItemsContainer.Remove(itemRow);
+            itemRow.Add(removeBtn);
+
+            _customItemsContainer.Add(itemRow);
+            textField.Focus();
+        }
+
+        private void OnMultiSelectSubmit()
+        {
+            var selected = new List<string>();
+
+            // Collect checked toggles
+            foreach (var toggle in _multiSelectToggles)
+            {
+                if (toggle.value)
+                    selected.Add(toggle.text);
+            }
+
+            // Collect custom text entries
+            foreach (var child in _customItemsContainer.Children())
+            {
+                var textField = child.Q<TextField>(className: "interrupt-custom-item-input");
+                if (textField != null)
+                {
+                    var val = textField.value?.Trim();
+                    if (!string.IsNullOrEmpty(val))
+                        selected.Add(val);
+                }
+            }
+
+            var result = string.Join(",", selected);
+            HideInterruptControls();
+            _onResolved(selected.Count > 0, result);
+        }
+
+        private void OnMultiSelectDeny()
+        {
+            HideInterruptControls();
+            _onResolved(false, "denied");
+        }
+
+        // ── Single-select: Other input field ──
+
+        private void ShowOtherInputField()
+        {
+            _isOtherInputMode = true;
+            _optionsContainer.style.display = DisplayStyle.None;
+            _optionsDenyButton.style.display = DisplayStyle.None;
+
+            _inputContainer.style.display = DisplayStyle.Flex;
+            _inputField.value = string.Empty;
+            _inputField.multiline = false;
+            _inputField.label = "Enter custom value:";
+            _inputField.Focus();
+
+            _submitButton.text = "Submit";
+            _submitButton.clicked -= OnOtherSubmit;
+            _submitButton.clicked += OnOtherSubmit;
+
+            _inputDenyButton.text = "Back";
+            _inputDenyButton.clicked -= OnOtherCancel;
+            _inputDenyButton.clicked += OnOtherCancel;
+        }
+
+        private void OnOtherSubmit()
+        {
+            var input = _inputField.value?.Trim() ?? string.Empty;
+            if (string.IsNullOrEmpty(input))
+                return;
+
+            HideInterruptControls();
+            _onResolved(true, input);
+        }
+
+        private void OnOtherCancel()
+        {
+            _isOtherInputMode = false;
+            _inputContainer.style.display = DisplayStyle.None;
+
             _optionsContainer.style.display = DisplayStyle.Flex;
             _optionsDenyButton.style.display = DisplayStyle.Flex;
 
-            _optionsContainer.Clear();
-            foreach (var option in options)
-            {
-                var btn = new Button { text = option };
-                btn.AddToClassList("interrupt-option-btn");
-                var capturedOption = option;
-                btn.clicked += () =>
-                {
-                    HideInterruptControls();
-                    onResolved(true, capturedOption);
-                };
-                _optionsContainer.Add(btn);
-            }
-            _optionsDenyButton.clicked += () =>
-            {
-                HideInterruptControls();
-                onResolved(false, "denied");
-            };
+            _submitButton.clicked -= OnOtherSubmit;
+            _submitButton.clicked -= OnInputSubmit;
+            _inputDenyButton.clicked -= OnOtherCancel;
+            _inputDenyButton.clicked -= OnInputDeny;
         }
 
         private void ShowInputField(Action<bool, string> onResolved)
         {
             HideAllModes();
             _inputContainer.style.display = DisplayStyle.Flex;
+            _inputField.value = string.Empty;
+            _inputField.multiline = false;
+            _inputField.label = string.Empty;
 
-            _submitButton.clicked += () =>
-            {
-                var input = _inputField.value?.Trim() ?? string.Empty;
-                HideInterruptControls();
-                onResolved(!string.IsNullOrEmpty(input), input);
-            };
-            _inputDenyButton.clicked += () =>
-            {
-                HideInterruptControls();
-                onResolved(false, "denied");
-            };
+            // Clean up any previous handlers
+            _submitButton.clicked -= OnOtherSubmit;
+            _submitButton.clicked -= OnInputSubmit;
+            _inputDenyButton.clicked -= OnOtherCancel;
+            _inputDenyButton.clicked -= OnInputDeny;
+
+            _submitButton.clicked += OnInputSubmit;
+            _inputDenyButton.clicked += OnInputDeny;
+        }
+
+        private void OnInputSubmit()
+        {
+            var input = _inputField.value?.Trim() ?? string.Empty;
+            HideInterruptControls();
+            _onResolved(!string.IsNullOrEmpty(input), input);
+        }
+
+        private void OnInputDeny()
+        {
+            HideInterruptControls();
+            _onResolved(false, "denied");
         }
 
         private void HideAllModes()
@@ -759,6 +1014,12 @@ namespace Agent.UI.Messages
             _optionsContainer.style.display = DisplayStyle.None;
             _optionsDenyButton.style.display = DisplayStyle.None;
             _inputContainer.style.display = DisplayStyle.None;
+            _customItemsContainer.style.display = DisplayStyle.None;
+            _addCustomItemBtn.style.display = DisplayStyle.None;
+
+            var btnRow = _multiSelectSubmitBtn.parent;
+            if (btnRow != null)
+                btnRow.style.display = DisplayStyle.None;
         }
 
         private void HideInterruptControls()

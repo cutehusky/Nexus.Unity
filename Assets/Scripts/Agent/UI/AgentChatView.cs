@@ -261,6 +261,13 @@ namespace Agent.UI
         /// The current LLM-generated arguments as a JSON string.
         /// Used to pre-fill form fields when responseSchema is provided.
         /// </param>
+        /// <param name="allowOther">
+        /// Whether to show an "Other" option that lets the user type a custom value.
+        /// Only applies when <paramref name="options"/> is provided.
+        /// </param>
+        /// <param name="multiSelect">
+        /// Whether the user can select multiple options (checkbox mode).
+        /// </param>
         /// <returns>True if the tool call entry was found and controls were shown.</returns>
         public bool ShowToolCallInterrupt(
             string toolCallId,
@@ -269,12 +276,14 @@ namespace Agent.UI
             string[] options,
             Action<bool, string> onResolved,
             IReadOnlyDictionary<string, object> responseSchema = null,
-            string currentArgsJson = null)
+            string currentArgsJson = null,
+            bool allowOther = false,
+            bool multiSelect = false)
         {
             if (!_messageViewsTracking.TryGetValue(toolCallId, out var view) || view is not ToolCallMessageView tool)
                 return false;
 
-            tool.ShowInterruptControls(reason, message, options, onResolved, responseSchema, currentArgsJson);
+            tool.ShowInterruptControls(reason, message, options, onResolved, responseSchema, currentArgsJson, allowOther, multiSelect);
             return true;
         }
 

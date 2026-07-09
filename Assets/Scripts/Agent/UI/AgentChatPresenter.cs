@@ -318,6 +318,8 @@ namespace Agent.UI
                 {
                     // Extract options from metadata (for select_option interrupts)
                     var options = ExtractOptionsFromMetadata(interrupt.Metadata);
+                    var allowOther = ExtractAllowOtherFromMetadata(interrupt.Metadata);
+                    var multiSelect = ExtractMultiSelectFromMetadata(interrupt.Metadata);
 
                     // Extract response schema for schema-driven editable parameter forms
                     var responseSchema = interrupt.ResponseSchema;
@@ -332,7 +334,9 @@ namespace Agent.UI
                         options,
                         (approved, input) => OnInterruptResolved(interrupt.Id, approved, input),
                         responseSchema,
-                        currentArgs);
+                        currentArgs,
+                        allowOther,
+                        multiSelect);
 
                     if (shown)
                         continue; // skip the generic notification
@@ -362,6 +366,45 @@ namespace Agent.UI
             }
 
             return Array.Empty<string>();
+        }
+
+        /// <summary>
+        /// Extracts the allowOther flag from interrupt metadata (set by SelectOptionTool).
+        /// </summary>
+        private static bool ExtractAllowOtherFromMetadata(IReadOnlyDictionary<string, object> metadata)
+        {
+            if (metadata == null)
+                return false;
+
+            if (metadata.TryGetValue("allowOther", out var allowOtherObj))
+            {
+                // Handle both bool and string representations
+                if (allowOtherObj is bool allowOtherBool)
+                    return allowOtherBool;
+                if (allowOtherObj is string allowOtherStr)
+                    return bool.TryParse(allowOtherStr, out var result) && result;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Extracts the multiSelect flag from interrupt metadata (set by SelectOptionTool).
+        /// </summary>
+        private static bool ExtractMultiSelectFromMetadata(IReadOnlyDictionary<string, object> metadata)
+        {
+            if (metadata == null)
+                return false;
+
+            if (metadata.TryGetValue("multiSelect", out var multiSelectObj))
+            {
+                if (multiSelectObj is bool multiSelectBool)
+                    return multiSelectBool;
+                if (multiSelectObj is string multiSelectStr)
+                    return bool.TryParse(multiSelectStr, out var result) && result;
+            }
+
+            return false;
         }
 
         /// <summary>
