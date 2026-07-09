@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text.Json;
 using System.Threading;
 using Nexus.Core.Agent;
@@ -29,9 +30,8 @@ namespace Agent
     public class Agent : MonoBehaviour
     {
         [Header("LLM Configuration")]
-        [SerializeField] private string apiKey = "your-api-key-here";
-        [SerializeField] private string endpoint = "https://api.openai.com/v1";
-        [SerializeField] private string model = "gpt-4o-mini";
+        [SerializeField] private string endpoint = "https://api.deepseek.com";
+        [SerializeField] private string model = "deepseek-v4-flash";
         [SerializeField] private int maxTokens = 4096;
         [SerializeField][Range(0f, 2f)] private double temperature = 0.7;
 
@@ -60,6 +60,7 @@ namespace Agent
             "- You can also use 'fun' for light-hearted or joking responses.\n" +
             "- You have access to a test_approval tool for testing parameter approval. " +
             "When asked, use test_approval with a message, count, volume, and urgent flag.";
+        private string _apiKey;
 
         // Agent instance
         private ReActAgent<string> _agent;
@@ -117,10 +118,13 @@ namespace Agent
 
         private void InitializeAgent()
         {
+            LoadEnvFile();
+            _apiKey = _env.GetValueOrDefault("OPENAI_API_KEY");
+            
             try
             {
                 // ── LLM Provider ──
-                if (string.IsNullOrEmpty(apiKey) || apiKey == "your-api-key-here")
+                if (string.IsNullOrEmpty(_apiKey) || _apiKey == "your-api-key-here")
                 {
                     Debug.LogWarning("[Startup] OpenAI API key not configured. Agent will not function.");
                     return;
@@ -132,7 +136,7 @@ namespace Agent
                 Debug.Log($"[Startup] Agent logging to: {logPath}");
 
                 _llmProvider = new OpenAiLlmProvider(
-                    apiKey,
+                    _apiKey,
                     new Uri(endpoint),
                     model,
                     logger: _logger
@@ -216,5 +220,43 @@ namespace Agent
         }
 
         #endregion
+
+        // Dev only
+        private Dictionary<string, string> _env = new();
+        void LoadEnvFile()
+        {
+            // Looks for the file at the project root folder
+            var filePath = Path.Combine(Directory.GetCurrentDirectory(), ".env");
+            Debug.Log($"[Startup] Loading .env file from: {filePath}");
+
+            if (!File.Exists(filePath))
+            {
+                Debug.LogWarning(".env file not found at project root.");
+                return;
+            }
+
+            var lines = File.ReadAllLines(filePath);
+            foreach (var line in lines)
+            {
+                // Skip empty lines or comments
+                if (string.IsNullOrWhiteSpace(line) || line.StartsWith("#")) 
+                    continue;
+
+                var parts = line.Split('=', 2);
+                if (parts.Length != 2) 
+                    continue;
+                var key = parts[0].Trim();
+                var value = parts[1].Trim();
+                
+                // Remove # comments from the value
+                var commentIndex = value.IndexOf('#');
+                if (commentIndex >= 0)
+                {
+                    value = value.Substring(0, commentIndex).Trim();
+                }
+                _env[key] = value;
+            }
+        }
     }
+    
 }
