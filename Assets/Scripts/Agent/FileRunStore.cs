@@ -4,9 +4,11 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Agent.UI.Models;
 using Nexus.Core.Agent.Context;
 using Nexus.Core.Agent.Messages;
 using Nexus.Core.LLM;
+using UnityEngine;
 
 namespace Agent
 {
@@ -30,6 +32,11 @@ namespace Agent
 
         private readonly string _dataDir;
         private readonly object _lock = new();
+
+        /// <summary>
+        /// Gets the resolved data directory path where run files are stored.
+        /// </summary>
+        public string DataDirectory => _dataDir;
 
         /// <summary>
         /// Initializes a new instance of <see cref="FileRunStore"/>.
@@ -115,6 +122,163 @@ namespace Agent
             }
         }
 
+        /// <summary>
+        /// Returns all thread IDs that have at least one saved run.
+        /// </summary>
+        public Task<IReadOnlyList<string>> GetThreadIdsAsync()
+        {
+            lock (_lock)
+            {
+                if (!Directory.Exists(_dataDir))
+                    return Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
+
+                var threads = Directory.EnumerateDirectories(_dataDir)
+                    .Select(Path.GetFileName)
+                    .Where(id => !string.IsNullOrEmpty(id))
+                    .ToList();
+
+                return Task.FromResult<IReadOnlyList<string>>(threads.AsReadOnly());
+            }
+        }
+
+        /// <summary>
+        /// Gets the latest run ID for a given thread, or null if the thread has no runs.
+        /// </summary>
+        public Task<string?> GetLatestRunIdAsync(string threadId)
+        {
+            lock (_lock)
+            {
+                var threadDir = Path.Combine(_dataDir, SanitizeId(threadId));
+                if (!Directory.Exists(threadDir))
+                    return Task.FromResult<string?>(null);
+
+                var latest = Directory.EnumerateFiles(threadDir, "*.json")
+                    .OrderByDescending(f => f)
+                    .FirstOrDefault();
+
+                if (latest == null)
+                    return Task.FromResult<string?>(null);
+
+                var runId = Path.GetFileNameWithoutExtension(latest);
+                return Task.FromResult(runId);
+            }
+        }
+
+        /// <summary>
+        /// Scans all threads and returns session info for each, sorted by most recent activity.
+        /// Extracts display name from the first user message in each thread's latest run.
+        /// </summary>
+        public Task<IReadOnlyList<SessionInfo>> GetSessionsAsync()
+        {
+            lock (_lock)
+            {
+                var sessions = new List<SessionInfo>();
+
+                if (!Directory.Exists(_dataDir))
+                    return Task.FromResult<IReadOnlyList<SessionInfo>>(sessions.AsReadOnly());
+
+                Debug.Log($"[FileRunStore] Scanning sessions in: {_dataDir}");
+
+                foreach (var threadDir in Directory.EnumerateDirectories(_dataDir))
+                {
+                    var threadId = Path.GetFileName(threadDir);
+                    if (string.IsNullOrEmpty(threadId))
+                    {
+                        Debug.LogWarning($"[FileRunStore] Skipping invalid directory: {threadDir}");
+                        continue;
+                    }
+
+                    // Find the latest run file
+                    var runFiles = Directory.EnumerateFiles(threadDir, "*.json")
+                        .OrderByDescending(f => f)
+                        .ToList();
+
+                    if (runFiles.Count == 0)
+                    {
+                        Debug.LogWarning($"[FileRunStore] No run files in thread: {threadId}");
+                        continue;
+                    }
+
+                    var latestRunPath = runFiles[0];
+                    var latestRunId = Path.GetFileNameWithoutExtension(latestRunPath);
+
+                    // Parse the JSON directly for session metadata
+                    try
+                    {
+                        var json = File.ReadAllText(latestRunPath);
+                        using var doc = JsonDocument.Parse(json);
+                        var root = doc.RootElement;
+
+                        int messageCount = 0;
+                        DateTime lastActivity = DateTime.MinValue;
+                        string? firstUserContent = null;
+
+                        if (root.TryGetProperty("messages", out var messagesArray))
+                        {
+                            messageCount = messagesArray.GetArrayLength();
+
+                            foreach (var msg in messagesArray.EnumerateArray())
+                            {
+                                // Track timestamp
+                                if (msg.TryGetProperty("timestamp", out var tsProp) &&
+                                    tsProp.ValueKind == JsonValueKind.String)
+                                {
+                                    if (DateTime.TryParse(tsProp.GetString(), null,
+                                        System.Globalization.DateTimeStyles.RoundtripKind, out var ts))
+                                    {
+                                        if (ts > lastActivity)
+                                            lastActivity = ts;
+                                    }
+                                }
+
+                                // Capture first user message for display name
+                                if (firstUserContent == null &&
+                                    msg.TryGetProperty("role", out var roleProp) &&
+                                    roleProp.GetString() == "user" &&
+                                    msg.TryGetProperty("content", out var contentProp))
+                                {
+                                    firstUserContent = contentProp.GetString();
+                                }
+                            }
+                        }
+
+                        // Derive display name
+                        var displayName = DeriveSessionName(threadId, firstUserContent);
+
+                        Debug.Log($"[FileRunStore] Found session: {threadId} -> '{displayName}' ({messageCount} msgs)");
+
+                        sessions.Add(new SessionInfo
+                        {
+                            ThreadId = threadId,
+                            DisplayName = displayName,
+                            LastActivity = lastActivity,
+                            MessageCount = messageCount,
+                            LatestRunId = latestRunId
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.LogWarning($"[FileRunStore] Failed to parse run file {latestRunPath}: {ex.Message}");
+                    }
+                }
+
+                // Sort by last activity descending
+                sessions.Sort((a, b) => b.LastActivity.CompareTo(a.LastActivity));
+                Debug.Log($"[FileRunStore] Returning {sessions.Count} session(s)");
+                return Task.FromResult<IReadOnlyList<SessionInfo>>(sessions.AsReadOnly());
+            }
+        }
+
+        private static string DeriveSessionName(string threadId, string? firstUserMessage)
+        {
+            if (!string.IsNullOrEmpty(firstUserMessage))
+            {
+                var text = firstUserMessage.Replace("\r", "").Replace("\n", " ").Trim();
+                return text.Length > 60 ? text[..60] + "..." : text;
+            }
+            return threadId.Length > 16 ? threadId[..16] + "..." : threadId;
+        }
+
         // ── Serialization ──
 
         private static string SerializeRunRecord(RunRecord run)
@@ -126,17 +290,26 @@ namespace Agent
                 : "null";
 
             // Build a flat JSON with messages array + state + metadata + checkpoint
-            return $$"""
-                     {
-                       "runId": {{JsonSerializer.Serialize(run.RunId)}},
-                       "parentRunId": {{JsonSerializer.Serialize(run.ParentRunId)}},
-                       "threadId": {{JsonSerializer.Serialize(run.ThreadId)}},
-                       "isFinished": {{JsonSerializer.Serialize(run.IsFinished)}},
-                       "stateSnapshot": {{snapshotJson}},
-                       "checkpoint": {{checkpointJson}},
-                       "messages": {{messagesJson}}
-                     }
-                     """;
+            return "{"
+                    + $"\"runId\": {JsonSerializer.Serialize(run.RunId)},"
+                    + $"\"parentRunId\": {JsonSerializer.Serialize(run.ParentRunId)},"
+                    + $"\"threadId\": {JsonSerializer.Serialize(run.ThreadId)},"
+                    + $"\"isFinished\": {JsonSerializer.Serialize(run.IsFinished)},"
+                    + $"\"stateSnapshot\": {snapshotJson},"
+                    + $"\"checkpoint\": {checkpointJson},"
+                    + $"\"messages\": {messagesJson}"
+                    + "}";
+//             return $$"""
+//                      {
+//                        "runId": {{JsonSerializer.Serialize(run.RunId)}},
+//                        "parentRunId": {{JsonSerializer.Serialize(run.ParentRunId)}},
+//                        "threadId": {{JsonSerializer.Serialize(run.ThreadId)}},
+//                        "isFinished": {{JsonSerializer.Serialize(run.IsFinished)}},
+//                        "stateSnapshot": {{snapshotJson}},
+//                        "checkpoint": {{checkpointJson}},
+//                        "messages": {{messagesJson}}
+//                      }
+//                      """;
         }
 
         private static RunRecord DeserializeRunRecord(string json)
@@ -343,23 +516,48 @@ namespace Agent
                     writer.WriteString("content", utm.Content);
                     break;
 
-                case AssistantTextMessage atm:
-                    writer.WriteString("content", atm.Content);
-                    break;
-
-                case AssistantMessage am when am.ToolCalls is { Count: > 0 }:
-                    writer.WriteStartArray("toolCalls");
-                    foreach (var tc in am.ToolCalls)
+                case AssistantTextMessage atm :
+                    if (!string.IsNullOrEmpty(atm.Content))
+                        writer.WriteString("content", atm.Content);
+                    if (atm.ToolCalls is { Count: > 0 })
                     {
-                        writer.WriteStartObject();
-                        writer.WriteString("id", tc.Id);
-                        writer.WriteString("functionName", tc.FunctionName);
-                        writer.WriteString("functionArguments", tc.FunctionArguments);
-                        writer.WriteEndObject();
+                        writer.WriteStartArray("toolCalls");
+                        foreach (var tc in atm.ToolCalls)
+                        {
+                            writer.WriteStartObject();
+                            writer.WriteString("id", tc.Id);
+                            writer.WriteString("functionName", tc.FunctionName);
+                            writer.WriteString("functionArguments", tc.FunctionArguments);
+                            writer.WriteEndObject();
+                        }
+                        writer.WriteEndArray();
                     }
-                    writer.WriteEndArray();
+                    break;
+                
+                case AssistantMessage am:
+                    if (am.ToolCalls is { Count: > 0 })
+                    {
+                        writer.WriteStartArray("toolCalls");
+                        foreach (var tc in am.ToolCalls)
+                        {
+                            writer.WriteStartObject();
+                            writer.WriteString("id", tc.Id);
+                            writer.WriteString("functionName", tc.FunctionName);
+                            writer.WriteString("functionArguments", tc.FunctionArguments);
+                            writer.WriteEndObject();
+                        }
+                        writer.WriteEndArray();
+                    }
                     break;
 
+                case ReasoningMessage rm:
+                    writer.WriteString("content", rm.Content);
+                    break;
+
+                case SystemMessage sm:
+                    writer.WriteString("content", sm.Content);
+                    break;
+                
                 case ToolTextMessage ttm:
                     writer.WriteString("toolCallId", ttm.ToolCallId);
                     writer.WriteBoolean("isSuccess", ttm.IsSuccess);
@@ -367,6 +565,33 @@ namespace Agent
                     if (ttm.Error != null)
                         writer.WriteString("error", ttm.Error);
                     break;
+                
+                case SubAgentTextMessage satm:
+                    writer.WriteString("toolCallId", satm.ToolCallId);
+                    writer.WriteBoolean("isSuccess", satm.IsSuccess);
+                    writer.WriteString("content", satm.Content);
+                    if (satm.Error != null)
+                        writer.WriteString("error", satm.Error);
+                    writer.WriteString("subAgentId", satm.SubAgentId);
+                    writer.WriteString("subThreadId", satm.SubThreadId);
+                    break;
+                
+                case SubAgentMessage sam:
+                    writer.WriteString("toolCallId", sam.ToolCallId);
+                    writer.WriteBoolean("isSuccess", sam.IsSuccess);
+                    if (sam.Error != null)
+                        writer.WriteString("error", sam.Error);
+                    writer.WriteString("subAgentId", sam.SubAgentId);
+                    writer.WriteString("subThreadId", sam.SubThreadId);
+                    break;
+                
+                case ToolMessage ttm:
+                    writer.WriteString("toolCallId", ttm.ToolCallId);
+                    writer.WriteBoolean("isSuccess", ttm.IsSuccess);
+                    if (ttm.Error != null)
+                        writer.WriteString("error", ttm.Error);
+                    break;
+
             }
 
             writer.WriteEndObject();

@@ -27,8 +27,14 @@ namespace Agent.UI
 
         // Interrupt tracking
         private IReadOnlyList<Interrupt> _pendingInterrupts;
-        private List<ResolvedInterrupt> _resolvedInterrupts = new List<ResolvedInterrupt>();
-        private string _currentThreadId;
+        private readonly List<ResolvedInterrupt> _resolvedInterrupts = new();
+
+        /// <summary>
+        /// Current thread ID for the active conversation.
+        /// Set by SessionManagerView when loading a past session.
+        /// Defaults to a new GUID when starting fresh.
+        /// </summary>
+        public string CurrentThreadId { get; set; } = Guid.NewGuid().ToString("N");
 
         public AgentChatPresenter(Agent agent, AgentChatView view)
         {
@@ -108,8 +114,6 @@ namespace Agent.UI
 
             try
             {
-                _currentThreadId = "default-thread";
-
                 var userMessage = new UserTextMessage
                 {
                     Content = message
@@ -125,7 +129,7 @@ namespace Agent.UI
                 _view.AddUserMessage(userMessage.Id, userMessage.Content);
                 _view.ScrollToBottom();
 
-                await StreamAgentRunAsync(_currentThreadId, runInput);
+                await StreamAgentRunAsync(CurrentThreadId, runInput);
             }
             catch (OperationCanceledException)
             {
@@ -187,7 +191,7 @@ namespace Agent.UI
 
                 _view.ScrollToBottom();
 
-                await StreamAgentRunAsync(_currentThreadId, runInput);
+                await StreamAgentRunAsync(CurrentThreadId, runInput);
             }
             catch (OperationCanceledException)
             {
@@ -522,7 +526,8 @@ namespace Agent.UI
         /// <summary>
         /// Clears the session and resets state.
         /// </summary>
-        public void ClearSession()
+        /// <param name="showNotification">Whether to show a "Session cleared" message (false when loading a saved session).</param>
+        public void ClearSession(bool showNotification = true)
         {
             CancelStreaming();
             _cts = new CancellationTokenSource();
@@ -533,8 +538,67 @@ namespace Agent.UI
             _view.ClearMessages();
             _view.SetProcessing(false);
 
-            _view.AddSystemNotificationMessage("Session cleared. Start a new conversation.");
-            _view.ScrollToBottom();
+            if (showNotification)
+            {
+                _view.AddSystemNotificationMessage("Session cleared. Start a new conversation.");
+                _view.ScrollToBottom();
+            }
+        }
+
+        /// <summary>
+        /// Restores a session's messages into the view from the run store.
+        /// Called by <see cref="AgentChatManager"/> when the user selects a past session.
+        /// </summary>
+        public async void RestoreSessionMessagesAsync(string threadId, string? latestRunId = null)
+        {
+            if (string.IsNullOrEmpty(latestRunId))
+                return;
+
+            try
+            {
+                // Use the agent's shared FileRunStore to get aggregated messages
+                var messages = await _agent.RunStore.GetAggregatedMessagesAsync(threadId, latestRunId);
+
+                if (messages.Count == 0)
+                {
+                    _view.AddSystemNotificationMessage($"Session loaded (no messages).");
+                    _view.ScrollToBottom();
+                    return;
+                }
+
+                foreach (var msg in messages)
+                {
+                    switch (msg)
+                    {
+                        case Nexus.Core.Agent.Messages.UserTextMessage userMsg:
+                            _view.AddUserMessage(userMsg.Id, userMsg.Content);
+                            break;
+
+                        case Nexus.Core.Agent.Messages.AssistantTextMessage assistantMsg:
+                            _view.StartAssistantEntry(assistantMsg.Id);
+                            _view.AppendToAssistantEntry(assistantMsg.Id, assistantMsg.Content);
+                            break;
+
+                        case Nexus.Core.Agent.Messages.ToolTextMessage toolMsg:
+                            _view.AddToolCallEntry(toolMsg.ToolCallId, "tool");
+                            _view.SetToolCallResult(toolMsg.ToolCallId, toolMsg.Content);
+                            break;
+
+                        case Nexus.Core.Agent.Messages.SystemMessage sysMsg:
+                            _view.AddSystemNotificationMessage(sysMsg.Content);
+                            break;
+                    }
+                }
+
+                _view.AddSystemNotificationMessage($"Session restored ({messages.Count} messages).");
+                _view.ScrollToBottom();
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError($"[AgentChatPresenter] Failed to restore session {threadId}: {ex.Message}");
+                _view.AddSystemNotificationMessage($"<color=red>Failed to load session: {ex.Message}</color>");
+                _view.ScrollToBottom();
+            }
         }
 
         /// <summary>

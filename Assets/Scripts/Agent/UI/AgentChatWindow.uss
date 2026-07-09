@@ -5,6 +5,153 @@
     height: 100%;
 }
 
+/* ── Chat Top Bar ── */
+.chat-topbar {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+    padding: var(--space-1) var(--space-3);
+    border-bottom-color: var(--color-border);
+    border-bottom-width: 1px;
+    background-color: var(--color-surface-elev);
+    min-height: 36px;
+}
+
+.chat-topbar-title {
+    font-size: var(--font-size-body-2);
+    color: var(--color-text-secondary);
+    -unity-font-style: bold;
+    flex-grow: 1;
+}
+
+/* ── Session Dialog Overlay ── */
+.session-overlay {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.5);
+    align-items: center;
+    justify-content: center;
+}
+
+.session-dialog {
+    width: 480px;
+    max-height: 70%;
+    background-color: var(--color-surface);
+    border-radius: var(--radius-lg);
+    flex-direction: column;
+    overflow: hidden;
+    border-color: var(--color-border);
+    border-width: 1px;
+}
+
+.session-dialog-header {
+    flex-direction: row;
+    align-items: center;
+    padding: var(--space-3) var(--space-4);
+    border-bottom-color: var(--color-border);
+    border-bottom-width: 1px;
+    flex-shrink: 0;
+}
+
+.session-dialog-title {
+    font-size: var(--font-size-body-1);
+    color: var(--color-text-primary);
+    -unity-font-style: bold;
+    flex-grow: 1;
+}
+
+.session-dialog-close {
+    font-size: var(--font-size-body-2);
+    color: var(--color-text-secondary);
+}
+
+.session-dialog-actions {
+    flex-direction: row;
+    padding: var(--space-2) var(--space-4);
+    border-bottom-color: var(--color-border);
+    border-bottom-width: 1px;
+    flex-shrink: 0;
+}
+
+.session-dialog-new-btn {
+    margin-right: var(--space-2);
+}
+
+.session-dialog-scroll {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-height: 0;
+}
+
+.session-dialog-list {
+    padding: var(--space-1) var(--space-2);
+}
+
+.session-dialog-empty {
+    font-size: var(--font-size-body-2);
+    color: var(--color-text-disabled);
+    padding: var(--space-6) var(--space-3);
+    text-align: center;
+    white-space: normal;
+}
+
+/* ── Session Dialog Card ── */
+.session-dialog-card {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: var(--space-2) var(--space-3);
+    margin-bottom: var(--space-0, 2px);
+    border-radius: var(--radius-md);
+    background-color: transparent;
+}
+
+.session-dialog-card:hover {
+    background-color: var(--color-surface-hover);
+}
+
+.session-dialog-card:active {
+    background-color: var(--color-surface-pressed, var(--color-surface-elev));
+}
+
+.session-dialog-card-name {
+    font-size: var(--font-size-body-2);
+    color: var(--color-text-primary);
+    flex-grow: 1;
+    flex-basis: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-right: var(--space-2);
+}
+
+.session-dialog-card-meta {
+    flex-direction: row;
+    flex-basis: 100%;
+    margin-top: var(--space-0, 2px);
+}
+
+.session-dialog-card-time {
+    margin-right: var(--space-2);
+}
+
+.session-dialog-card-time,
+.session-dialog-card-count {
+    font-size: var(--font-size-caption);
+    color: var(--color-text-disabled);
+}
+
+.session-dialog-card-delete {
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+    font-size: var(--font-size-caption);
+    padding: 0;
+}
+
 /* ── Viewport Area (left half) ── */
 .viewport-area {
     width: 50%;
@@ -61,6 +208,14 @@
 .input-area .input-field .unity-base-field__label,
 .input-area .input-field .unity-text-field__label {
     display: none;
+}
+
+/* ── Sessions Toggle Button ── */
+.sessions-toggle-btn {
+    flex-shrink: 0;
+    font-size: var(--font-size-body-2);
+    padding-left: var(--space-2);
+    padding-right: var(--space-2);
 }
 
 /* ── Send Button (ds-btn--primary overrides) ── */
@@ -275,7 +430,6 @@
 
 .interrupt-button-row {
     flex-direction: row;
-    gap: var(--space-2);
 }
 
 /* Interrupt buttons — override DS btn height for compact layout */
@@ -300,8 +454,6 @@
     padding: var(--space-2) var(--space-3);
     -unity-text-align: middle-left;
     align-self: stretch;
-    transition-property: background-color, color, border-color;
-    transition-duration: var(--transition-fast);
 }
 
 .interrupt-option-btn:hover {
@@ -335,7 +487,6 @@
 .interrupt-option-check {
     flex-direction: row;
     align-items: center;
-    gap: var(--space-1);
     padding: var(--space-1) var(--space-2);
     margin-bottom: var(--space-0, 2px);
     font-size: var(--font-size-body-1);
@@ -343,7 +494,6 @@
 
 .interrupt-custom-items {
     flex-direction: column;
-    gap: var(--space-1);
     margin-top: var(--space-2);
     padding: var(--space-2);
     background-color: rgba(200, 170, 80, 0.04);
@@ -353,7 +503,6 @@
 .interrupt-custom-item-row {
     flex-direction: row;
     align-items: center;
-    gap: var(--space-1);
 }
 
 .interrupt-custom-item-input {
@@ -376,7 +525,6 @@
 
 .interrupt-input-container {
     flex-direction: column;
-    gap: var(--space-1);
 }
 
 /* ── Schema-Driven Form (Editable Tool Parameters) ── */
@@ -484,7 +632,6 @@
 
 .schema-array-items {
     flex-direction: column;
-    gap: var(--space-1);
 }
 
 .schema-field-array-item {

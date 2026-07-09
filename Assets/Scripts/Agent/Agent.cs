@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading;
 using Nexus.Core.Agent;
+using Nexus.Core.Agent.Context;
 using Nexus.Core.Agent.Event;
 using Nexus.Core.LLM;
 using Nexus.Core.ReAct;
@@ -39,6 +40,9 @@ namespace Agent
         [SerializeField] private string agentName = "VRM Assistant";
         [SerializeField] private int maxIterations = 10;
 
+        [Header("Run Store")]
+        [SerializeField] private string runDataDir = "data/runs";
+
         [Header("Character Reference")]
         [SerializeField] private VrmController vrmController;
 
@@ -62,11 +66,14 @@ namespace Agent
         private ILlmProvider _llmProvider;
         private ToolCollection _toolCollection;
         private FileLogger _logger;
+        private FileRunStore _runStore;
         
         public ReActAgent<string> AgentInstance => _agent;
         public string AgentId => agentId;
         public string AgentName => agentName;
         public string Model => model;
+        public string RunDataDir => runDataDir;
+        public FileRunStore RunStore => _runStore;
         public ToolCollection Tools => _toolCollection;
         
 
@@ -173,7 +180,16 @@ namespace Agent
                 // Optionally register built-in tools (datetime, calculate, etc.)
                 // BuiltInTools.RegisterAll(_toolCollection);
 
-               
+                var dataDir = System.IO.Path.Combine(Application.persistentDataPath, "data", "runs");
+                _runStore = new FileRunStore(dataDir);
+
+                // ── Run Store ──
+                var resolvedRunDir = System.IO.Path.IsPathRooted(runDataDir)
+                    ? runDataDir
+                    : System.IO.Path.Combine(Application.persistentDataPath, runDataDir);
+                _runStore = new FileRunStore(resolvedRunDir);
+                Debug.Log($"[Startup] Run store initialized at: {resolvedRunDir}");
+
                 // ── Agent Configuration ──
                 var config = new ReActConfig
                 {
@@ -184,6 +200,7 @@ namespace Agent
                     SystemPrompt = systemPrompt,
                     Logger = _logger,
                     IncludeSystemPromptEachRequest = true,
+                    RunStore = _runStore,
                 };
 
                 // ── Create Agent ──
